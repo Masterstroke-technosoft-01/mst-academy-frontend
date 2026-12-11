@@ -827,7 +827,7 @@ export function RegisterForm() {
               <div>
                 <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
                   <User className="h-3.5 w-3.5 shrink-0" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
                     ACCOUNT NAME
                   </span>
                 </div>
@@ -840,18 +840,18 @@ export function RegisterForm() {
               <div>
                 <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
                   <CreditCard className="h-3.5 w-3.5 shrink-0" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
                     ACCOUNT NUMBER
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm">
-                    100211590045
+                <div className="flex items-center gap-1.5">
+                  <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm whitespace-nowrap">
+                    50200127643591
                   </p>
                   <button
                     type="button"
-                    onClick={() => handleCopyBank("100211590045", "acc")}
-                    className="text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
+                    onClick={() => handleCopyBank("50200127643591", "acc")}
+                    className="inline-flex items-center justify-center shrink-0 text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
                     title="Copy Account Number"
                   >
                     {copiedBankKey === "acc" ? (
@@ -867,18 +867,18 @@ export function RegisterForm() {
               <div>
                 <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
                   <QrCode className="h-3.5 w-3.5 shrink-0" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
                     IFSC CODE
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm">
-                    INDB0001375
+                <div className="flex items-center gap-1.5">
+                  <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm whitespace-nowrap">
+                    HDFC0010222
                   </p>
                   <button
                     type="button"
-                    onClick={() => handleCopyBank("INDB0001375", "ifsc")}
-                    className="text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
+                    onClick={() => handleCopyBank("HDFC0010222", "ifsc")}
+                    className="inline-flex items-center justify-center shrink-0 text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
                     title="Copy IFSC Code"
                   >
                     {copiedBankKey === "ifsc" ? (
@@ -894,12 +894,12 @@ export function RegisterForm() {
               <div>
                 <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
                   <MapPin className="h-3.5 w-3.5 shrink-0" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
                     BANK & BRANCH
                   </span>
                 </div>
                 <p className="font-extrabold text-[var(--text)] text-xs sm:text-sm leading-snug">
-                  MUKUNDNAGAR SWARGET PUNE BRANCH
+                  Kiwale, Dist. Pune, Maharashtra 412101
                 </p>
               </div>
             </div>
