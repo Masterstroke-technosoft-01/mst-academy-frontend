@@ -2256,7 +2256,9 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
                 const base = pricing.base;
                 const discountPercent = apiDiscount !== null ? apiDiscount : 0;
                 const discountAmount = (base * discountPercent) / 100;
-                const totalPayable = base - discountAmount;
+                const discountedAmount = base - discountAmount;
+                const gstAmount = discountedAmount * 0.18;
+                const totalPayable = discountedAmount + gstAmount;
 
                 return (
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm text-left">
@@ -2303,7 +2305,7 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
                           <>
                             <div className="h-7 w-px bg-[var(--border)] shrink-0" />
                             <div>
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block mb-0.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block mb-0.5 whitespace-nowrap">
                                 DISCOUNT ({discountPercent}%)
                               </span>
                               <span className="font-extrabold text-xs sm:text-sm text-emerald-600 whitespace-nowrap">
@@ -2312,6 +2314,17 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
                             </div>
                           </>
                         )}
+
+                        <div className="h-7 w-px bg-[var(--border)] shrink-0" />
+
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-0.5 whitespace-nowrap">
+                            GST (18%)
+                          </span>
+                          <span className="font-extrabold text-xs sm:text-sm text-[var(--text)] whitespace-nowrap">
+                            +₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
                       </div>
 
                       <div
