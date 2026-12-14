@@ -764,7 +764,8 @@ export function RegisterForm() {
     const base = selectedPlan.price;
     const discountAmount = (base * discountPercent) / 100;
     const discountedBase = base - discountAmount;
-    const total = discountedBase;
+    const gstAmount = discountedBase * 0.18;
+    const total = discountedBase + gstAmount;
     const isPending = allocationStatus?.status === "PENDING";
     const isRejected = allocationStatus?.status === "REJECTED";
 
@@ -950,7 +951,7 @@ export function RegisterForm() {
                   <>
                     <div className="h-7 w-px bg-[var(--border)] shrink-0" />
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block mb-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block mb-0.5 whitespace-nowrap">
                         DISCOUNT ({discountPercent}%)
                       </span>
                       <span className="font-extrabold text-xs sm:text-sm text-emerald-600 whitespace-nowrap">
@@ -959,6 +960,17 @@ export function RegisterForm() {
                     </div>
                   </>
                 )}
+
+                <div className="h-7 w-px bg-[var(--border)] shrink-0" />
+
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-0.5 whitespace-nowrap">
+                    GST (18%)
+                  </span>
+                  <span className="font-extrabold text-xs sm:text-sm text-[var(--text)] whitespace-nowrap">
+                    +₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
               </div>
 
               <div
