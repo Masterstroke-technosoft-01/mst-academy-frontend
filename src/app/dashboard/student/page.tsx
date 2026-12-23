@@ -232,6 +232,11 @@ export default function StudentDashboardPage({
     type: string;
     explanation: string;
   } | null>(null);
+  const [questionInputMode, setQuestionInputMode] = useState<"single" | "json">("single");
+  const [jsonInputText, setJsonInputText] = useState<string>("");
+  const [jsonFileName, setJsonFileName] = useState<string>("");
+  const [jsonImportError, setJsonImportError] = useState<string | null>(null);
+  const [jsonPreviewCount, setJsonPreviewCount] = useState<number>(0);
   const [customConfirm, setCustomConfirm] = useState<{
     title: string;
     message: string;
@@ -452,6 +457,11 @@ export default function StudentDashboardPage({
       });
 
       if (openAddQuestionDirectly) {
+        setQuestionInputMode("single");
+        setJsonInputText("");
+        setJsonFileName("");
+        setJsonImportError(null);
+        setJsonPreviewCount(0);
         setQuestionForm({
           text: "",
           options: ["", "", "", ""],
@@ -765,6 +775,162 @@ export default function StudentDashboardPage({
 
     setQuestionForm(null);
     setActiveQuestionIndex(null);
+  };
+
+  const resetQuestionModalState = () => {
+    setQuestionForm(null);
+    setActiveQuestionIndex(null);
+    setQuestionInputMode("single");
+    setJsonInputText("");
+    setJsonFileName("");
+    setJsonImportError(null);
+    setJsonPreviewCount(0);
+  };
+
+  const parseImportedQuestions = (rawJson: string) => {
+    const parsed = JSON.parse(rawJson);
+    let rawList: any[] = [];
+    if (Array.isArray(parsed)) {
+      rawList = parsed;
+    } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.questions)) {
+      rawList = parsed.questions;
+    } else if (parsed && typeof parsed === "object") {
+      rawList = [parsed];
+    } else {
+      throw new Error("JSON must be an array of questions or an object with a \"questions\" array.");
+    }
+
+    if (rawList.length === 0) {
+      throw new Error("No questions found in the provided JSON.");
+    }
+
+    const baseTimestamp = Date.now();
+    return rawList.map((q: any, idx: number) => {
+      if (!q || typeof q !== "object") {
+        throw new Error(`Question #${idx + 1} must be a valid JSON object.`);
+      }
+      const text = String(q.text ?? q.question_text ?? q.questionText ?? q.question ?? "").trim();
+      if (!text) {
+        throw new Error(`Question #${idx + 1} is missing question text.`);
+      }
+
+      const type = String(q.type || "mcq").trim() || "mcq";
+      const marksNum = Number(q.marks);
+      const marks = !isNaN(marksNum) && marksNum > 0 ? marksNum : 1;
+      const explanation = String(q.explanation || "");
+
+      let options: string[] = [];
+      let correctOptionIndex = 0;
+      let hasCorrectFromOpt = false;
+
+      if (Array.isArray(q.options)) {
+        options = q.options.map((opt: any, optIdx: number) => {
+          if (typeof opt === "string") {
+            return opt.replace(/^[A-D]\.\s*/i, "").trim();
+          }
+          if (opt && typeof opt === "object") {
+            if (opt.isCorrect) {
+              correctOptionIndex = optIdx;
+              hasCorrectFromOpt = true;
+            }
+            return String(opt.text ?? "").trim();
+          }
+          return "";
+        });
+      }
+
+      if (type.toLowerCase() === "mcq" && options.length === 0) {
+        throw new Error(`Question #${idx + 1} must include an "options" array.`);
+      }
+
+      if (typeof q.correctOptionIndex === "number" && q.correctOptionIndex >= 0 && q.correctOptionIndex < options.length) {
+        correctOptionIndex = q.correctOptionIndex;
+      } else {
+        const rawCorrect = q.correctAnswer !== undefined ? q.correctAnswer : q.correct_answer;
+        if (rawCorrect !== undefined && rawCorrect !== null && rawCorrect !== "") {
+          if (typeof rawCorrect === "number" && rawCorrect >= 0 && rawCorrect < options.length) {
+            correctOptionIndex = rawCorrect;
+          } else {
+            const strVal = String(rawCorrect).trim();
+            const upper = strVal.toUpperCase();
+            if (/^[A-Z]$/.test(upper)) {
+              const letterIdx = upper.charCodeAt(0) - 65;
+              if (letterIdx >= 0 && letterIdx < options.length) {
+                correctOptionIndex = letterIdx;
+              }
+            } else {
+              const matchedIdx = options.findIndex(opt => opt.toLowerCase() === strVal.toLowerCase());
+              if (matchedIdx >= 0) {
+                correctOptionIndex = matchedIdx;
+              } else if (!hasCorrectFromOpt) {
+                correctOptionIndex = 0;
+              }
+            }
+          }
+        }
+      }
+
+      if (options.length > 0 && (correctOptionIndex < 0 || correctOptionIndex >= options.length)) {
+        correctOptionIndex = 0;
+      }
+
+      return {
+        id: q.id || q._id || `q-${baseTimestamp}-${idx}`,
+        number: idx,
+        type,
+        marks,
+        text,
+        options,
+        correctOptionIndex,
+        explanation
+      };
+    });
+  };
+
+  const handleJsonFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setJsonFileName(file.name);
+      setJsonInputText(content);
+      const parsed = parseImportedQuestions(content);
+      setJsonPreviewCount(parsed.length);
+      setJsonImportError(null);
+    } catch (err: any) {
+      setJsonPreviewCount(0);
+      setJsonImportError(err?.message || "Failed to read or parse the selected JSON file.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleImportJsonQuestions = () => {
+    if (!jsonInputText.trim()) {
+      setJsonImportError("Please upload a JSON file or paste JSON content.");
+      return;
+    }
+    try {
+      const imported = parseImportedQuestions(jsonInputText);
+      const existingValid = (editingAssessment?.questions || []).filter((q: any) => {
+        const hasText = Boolean(String(q?.text || "").trim());
+        const hasOption = Array.isArray(q?.options) && q.options.some((opt: any) => Boolean(String(opt || "").trim()));
+        return hasText || hasOption;
+      });
+      const combined = [...existingValid, ...imported].map((q: any, idx: number) => ({
+        ...q,
+        number: idx
+      }));
+
+      setEditingAssessment({
+        ...editingAssessment,
+        questions: combined
+      });
+
+      resetQuestionModalState();
+    } catch (err: any) {
+      setJsonImportError(err?.message || "Invalid JSON format.");
+    }
   };
 
   const handleDeleteQuestion = (indexToDelete: number) => {
@@ -1692,6 +1858,11 @@ export default function StudentDashboardPage({
                   </h4>
                   <button
                     onClick={() => {
+                      setQuestionInputMode("single");
+                      setJsonInputText("");
+                      setJsonFileName("");
+                      setJsonImportError(null);
+                      setJsonPreviewCount(0);
                       setQuestionForm({
                         text: "",
                         options: ["", "", "", ""],
@@ -1731,6 +1902,11 @@ export default function StudentDashboardPage({
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => {
+                                setQuestionInputMode("single");
+                                setJsonInputText("");
+                                setJsonFileName("");
+                                setJsonImportError(null);
+                                setJsonPreviewCount(0);
                                 setQuestionForm({
                                   text: q.text || "",
                                   options: [...q.options],
@@ -1834,13 +2010,14 @@ export default function StudentDashboardPage({
                     ? `Edit Question #${activeQuestionIndex + 1}`
                     : "Add New Question"}
                 </h3>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">Define multiple-choice choices and correct answer.</p>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0)
+                    ? "Upload a JSON file or paste JSON to add questions in bulk."
+                    : "Define multiple-choice choices and correct answer."}
+                </p>
               </div>
               <button
-                onClick={() => {
-                  setQuestionForm(null);
-                  setActiveQuestionIndex(null);
-                }}
+                onClick={resetQuestionModalState}
                 className="rounded-full p-2 text-[var(--text-muted)] hover:bg-[var(--border)]/50 transition"
               >
                 <X className="h-5 w-5" />
@@ -1848,6 +2025,108 @@ export default function StudentDashboardPage({
             </div>
 
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
+              {activeQuestionIndex >= (editingAssessment?.questions?.length || 0) && (
+                <div className="flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/60 p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestionInputMode("single");
+                      setJsonImportError(null);
+                    }}
+                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                      questionInputMode === "single"
+                        ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Single Question
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestionInputMode("json");
+                      setJsonImportError(null);
+                    }}
+                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                      questionInputMode === "json"
+                        ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload / Paste JSON
+                  </button>
+                </div>
+              )}
+
+              {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0) ? (
+                <div className="space-y-4">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[var(--text)]">Upload JSON File</label>
+                    <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--bg)]/40 p-5 text-center cursor-pointer hover:border-mst-red/50 hover:bg-mst-red/5 transition-all">
+                      <div className="rounded-xl bg-mst-red/10 p-2.5 text-mst-red">
+                        <Upload className="h-5 w-5" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-[var(--text)]">
+                          {jsonFileName ? jsonFileName : "Click to choose a .json file"}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Supports an array of questions or an object with a &quot;questions&quot; array
+                        </p>
+                      </div>
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleJsonFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-[var(--text)]">Or Paste JSON</label>
+                      {jsonPreviewCount > 0 && !jsonImportError && (
+                        <span className="text-[11px] font-bold text-emerald-500">
+                          {jsonPreviewCount} question{jsonPreviewCount === 1 ? "" : "s"} ready to import
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      value={jsonInputText}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setJsonInputText(val);
+                        if (!val.trim()) {
+                          setJsonImportError(null);
+                          setJsonPreviewCount(0);
+                          return;
+                        }
+                        try {
+                          const parsed = parseImportedQuestions(val);
+                          setJsonPreviewCount(parsed.length);
+                          setJsonImportError(null);
+                        } catch (err: any) {
+                          setJsonPreviewCount(0);
+                          setJsonImportError(err?.message || "Invalid JSON format.");
+                        }
+                      }}
+                      rows={9}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none"
+                      placeholder={`{\n  "questions": [\n    {\n      "type": "mcq",\n      "marks": 1,\n      "text": "What is a smart contract?",\n      "options": ["Option A", "Option B", "Option C", "Option D"],\n      "correctAnswer": "A",\n      "explanation": "Optional explanation"\n    }\n  ]\n}`}
+                    />
+                  </div>
+
+                  {jsonImportError && (
+                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-500">
+                      {jsonImportError}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-bold text-[var(--text)]">Type</label>
@@ -1930,25 +2209,34 @@ export default function StudentDashboardPage({
                   placeholder="Explain why this option is correct..."
                 />
               </div>
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-[var(--border)] p-4 bg-[var(--bg)]/50 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setQuestionForm(null);
-                  setActiveQuestionIndex(null);
-                }}
+                onClick={resetQuestionModalState}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[var(--text-muted)] hover:bg-[var(--border)]/50 transition"
               >
                 Cancel
               </button>
-              <button
-                onClick={handleSaveQuestionForm}
-                className="flex items-center gap-1.5 rounded-xl bg-mst-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-mst-red/20 hover:brightness-110 transition-all"
-              >
-                <Save className="h-4 w-4" /> Save Question
-              </button>
+              {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0) ? (
+                <button
+                  type="button"
+                  onClick={handleImportJsonQuestions}
+                  className="flex items-center gap-1.5 rounded-xl bg-mst-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-mst-red/20 hover:brightness-110 transition-all"
+                >
+                  <Upload className="h-4 w-4" /> Import Questions
+                </button>
+              ) : (
+                <button
+                  onClick={handleSaveQuestionForm}
+                  className="flex items-center gap-1.5 rounded-xl bg-mst-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-mst-red/20 hover:brightness-110 transition-all"
+                >
+                  <Save className="h-4 w-4" /> Save Question
+                </button>
+              )}
             </div>
           </div>
         </div>
