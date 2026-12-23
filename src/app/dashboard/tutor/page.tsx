@@ -58,6 +58,7 @@ export default function TutorDashboardPage() {
   const [promptSubmission, setPromptSubmission] = useState<SubmissionItem | null>(null);
   const [promptScore, setPromptScore] = useState<string>("10");
   const [evaluationScore, setEvaluationScore] = useState<number>(10);
+  const [evaluationRemark, setEvaluationRemark] = useState<string>("");
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
     setToast({ message, type });
@@ -78,6 +79,7 @@ export default function TutorDashboardPage() {
   useEffect(() => {
     if (selectedSubmission) {
       setEvaluationScore(selectedSubmission.rawSubmission?.score ?? selectedSubmission.rawSubmission?.partialScore ?? 10);
+      setEvaluationRemark(selectedSubmission.rawSubmission?.remark ?? "");
     }
   }, [selectedSubmission]);
 
@@ -216,7 +218,7 @@ export default function TutorDashboardPage() {
     fetchAllData();
   }, []);
 
-  const handleGrade = async (item: SubmissionItem, isCorrect: boolean, customScore?: number) => {
+  const handleGrade = async (item: SubmissionItem, isCorrect: boolean, customScore?: number, remark?: string) => {
     try {
       const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
       const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
@@ -232,13 +234,19 @@ export default function TutorDashboardPage() {
         }
       }
 
+      const trimmedRemark = remark?.trim();
+      const payload: { score: number; remark?: string } = {
+        score: scoreVal
+      };
+      if (isCorrect && trimmedRemark) {
+        payload.remark = trimmedRemark;
+      }
+
       const res = await fetch(`${baseURL}/api/assignment-submissions/evaluate/${item.submissionId}`, {
         method: "PATCH",
         credentials: "include",
         headers,
-        body: JSON.stringify({
-          score: scoreVal
-        })
+        body: JSON.stringify(payload)
       });
 
       if (!res.ok) {
@@ -246,7 +254,29 @@ export default function TutorDashboardPage() {
       }
 
       const resData = await res.json();
-      const updatedSubmission = resData.submission || resData;
+      const rawUpdated = resData?.submission || resData?.data || resData;
+      const resolvedScore =
+        typeof rawUpdated?.score === "number"
+          ? rawUpdated.score
+          : typeof rawUpdated?.partialScore === "number"
+            ? rawUpdated.partialScore
+            : scoreVal;
+      const resolvedRemark =
+        typeof rawUpdated?.remark === "string"
+          ? rawUpdated.remark
+          : remark !== undefined
+            ? trimmedRemark || ""
+            : isCorrect
+              ? item.rawSubmission?.remark
+              : "";
+      const updatedSubmission = {
+        ...(item.rawSubmission || {}),
+        ...(rawUpdated && typeof rawUpdated === "object" ? rawUpdated : {}),
+        score: resolvedScore,
+        partialScore: typeof rawUpdated?.partialScore === "number" ? rawUpdated.partialScore : resolvedScore,
+        evaluated: typeof rawUpdated?.evaluated === "boolean" ? rawUpdated.evaluated : isCorrect,
+        remark: resolvedRemark,
+      };
 
       showToast(resData.message || `Submission successfully marked as ${isCorrect ? "Correct" : "Incorrect"} with score ${scoreVal}`, "success");
 
@@ -776,6 +806,18 @@ export default function TutorDashboardPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Remark Input */}
+              <div className="space-y-2">
+                <h4 className="text-sm font-bold text-[var(--text)] uppercase tracking-wider">Remark</h4>
+                <textarea
+                  rows={3}
+                  value={evaluationRemark}
+                  onChange={(e) => setEvaluationRemark(e.target.value)}
+                  placeholder="Write a remark for this submission (optional)..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg-muted)] text-sm text-[var(--text)] placeholder-[var(--text-muted)] outline-none focus:border-mst-red transition-all resize-none"
+                />
+              </div>
             </div>
 
             {/* Modal actions */}
@@ -791,13 +833,18 @@ export default function TutorDashboardPage() {
                 {!selectedSubmission.isCorrect ? (
                   <button
                     onClick={() => {
+                      if (isNaN(evaluationScore) || evaluationScore < 0) {
+                        showToast("Please enter a valid number for the score.", "error");
+                        return;
+                      }
                       if (selectedSubmission.marks !== undefined && evaluationScore > selectedSubmission.marks) {
                         showToast(`Score cannot exceed maximum marks (${selectedSubmission.marks}).`, "error");
                         return;
                       }
                       const item = selectedSubmission;
+                      const remark = evaluationRemark;
                       setSelectedSubmission(null);
-                      handleGrade(item, true, evaluationScore);
+                      handleGrade(item, true, evaluationScore, remark);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-green-600 hover:bg-green-700 px-5 py-2.5 text-sm font-bold text-white transition-colors cursor-pointer shadow-md shadow-green-600/10"
                   >
@@ -808,13 +855,18 @@ export default function TutorDashboardPage() {
                   <>
                     <button
                       onClick={() => {
+                        if (isNaN(evaluationScore) || evaluationScore < 0) {
+                          showToast("Please enter a valid number for the score.", "error");
+                          return;
+                        }
                         if (selectedSubmission.marks !== undefined && evaluationScore > selectedSubmission.marks) {
                           showToast(`Score cannot exceed maximum marks (${selectedSubmission.marks}).`, "error");
                           return;
                         }
                         const item = selectedSubmission;
+                        const remark = evaluationRemark;
                         setSelectedSubmission(null);
-                        handleGrade(item, true, evaluationScore);
+                        handleGrade(item, true, evaluationScore, remark);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-sm font-bold text-white transition-colors cursor-pointer shadow-md shadow-blue-600/10"
                     >
