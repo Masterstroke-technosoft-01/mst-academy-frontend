@@ -228,7 +228,7 @@ export default function StudentDashboardPage({
     text: string;
     options: string[];
     correctOptionIndex: number;
-    marks: number;
+    marks: number | string;
     type: string;
     explanation: string;
   } | null>(null);
@@ -237,6 +237,9 @@ export default function StudentDashboardPage({
   const [jsonFileName, setJsonFileName] = useState<string>("");
   const [jsonImportError, setJsonImportError] = useState<string | null>(null);
   const [jsonPreviewCount, setJsonPreviewCount] = useState<number>(0);
+  const [jsonDetectedSets, setJsonDetectedSets] = useState<Array<{ setNumber?: number; title?: string; questionCount: number }>>([]);
+  const [jsonSelectedSetIndices, setJsonSelectedSetIndices] = useState<number[]>([]);
+  const [importingSets, setImportingSets] = useState(false);
   const [customConfirm, setCustomConfirm] = useState<{
     title: string;
     message: string;
@@ -246,10 +249,12 @@ export default function StudentDashboardPage({
   const [activeDropdownSubmoduleId, setActiveDropdownSubmoduleId] = useState<string | null>(null);
   const [submoduleSets, setSubmoduleSets] = useState<Record<string, { setNumber: number; questionCount: number }[]>>({});
   const [loadingSets, setLoadingSets] = useState<Record<string, boolean>>({});
+  const [setsError, setSetsError] = useState<Record<string, string | null>>({});
 
   const fetchSubmoduleSets = async (submoduleId: string) => {
     try {
       setLoadingSets(prev => ({ ...prev, [submoduleId]: true }));
+      setSetsError(prev => ({ ...prev, [submoduleId]: null }));
       const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
       const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -265,8 +270,15 @@ export default function StudentDashboardPage({
 
       if (response.ok) {
         const data = await response.json();
-        if (Array.isArray(data)) {
-          const sets = data.map((a: any) => ({
+        const rawList = Array.isArray(data)
+          ? data
+          : (Array.isArray(data?.data)
+            ? data.data
+            : (Array.isArray(data?.assignments)
+              ? data.assignments
+              : (Array.isArray(data?.sets) ? data.sets : null)));
+        if (Array.isArray(rawList)) {
+          const sets = rawList.map((a: any) => ({
             setNumber: a.setNumber || 1,
             questionCount: Array.isArray(a.questions) ? a.questions.length : 0
           })).sort((a, b) => a.setNumber - b.setNumber);
@@ -275,11 +287,18 @@ export default function StudentDashboardPage({
           setSubmoduleSets(prev => ({ ...prev, [submoduleId]: [] }));
         }
       } else {
-        setSubmoduleSets(prev => ({ ...prev, [submoduleId]: [] }));
+        const errData = await response.json().catch(() => ({}));
+        setSetsError(prev => ({
+          ...prev,
+          [submoduleId]: errData?.message || `Failed to load sets (HTTP ${response.status})`
+        }));
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error fetching sets:", error);
-      setSubmoduleSets(prev => ({ ...prev, [submoduleId]: [] }));
+      setSetsError(prev => ({
+        ...prev,
+        [submoduleId]: error?.message || "Failed to load sets"
+      }));
     } finally {
       setLoadingSets(prev => ({ ...prev, [submoduleId]: false }));
     }
@@ -462,12 +481,14 @@ export default function StudentDashboardPage({
         setJsonFileName("");
         setJsonImportError(null);
         setJsonPreviewCount(0);
+        setJsonDetectedSets([]);
+        setJsonSelectedSetIndices([]);
         setQuestionForm({
           text: "",
           options: ["", "", "", ""],
           correctOptionIndex: 0,
-          marks: 1,
-          type: "mcq",
+          marks: "",
+          type: "",
           explanation: ""
         });
         setActiveQuestionIndex(loadedAssessment.questions.length);
@@ -509,6 +530,9 @@ export default function StudentDashboardPage({
         });
         setEditingAssessment(null);
         await fetchCurriculum();
+        if (payload?.submoduleId) {
+          await fetchSubmoduleSets(payload.submoduleId);
+        }
       } else {
         const errData = await response.json().catch(() => ({}));
         setStatusMessage({
@@ -570,6 +594,42 @@ export default function StudentDashboardPage({
     }
   };
 
+  const buildAssignmentPayload = (
+    submoduleId: string,
+    setNumber: number,
+    title: string,
+    estimatedTime: number,
+    questions: any[]
+  ) => ({
+    submoduleId,
+    setNumber,
+    title,
+    estimatedTime: Number(estimatedTime) || 30,
+    questions: questions.map((q: any, idx: number) => {
+      const correctLetter =
+        Array.isArray(q.options) && q.options.length > 0
+          ? String.fromCharCode(65 + (q.correctOptionIndex || 0))
+          : (q.correctAnswer ?? "");
+      return {
+        id: q.id || `q-${idx + 1}`,
+        number: idx,
+        type: q.type || "mcq",
+        marks: Number(q.marks) || 1,
+        text: q.text || q.question_text || "",
+        options: (q.options || []).map((optVal: string, optIdx: number) => {
+          const letter = String.fromCharCode(65 + optIdx);
+          return {
+            key: letter,
+            text: optVal,
+            isCorrect: q.correctOptionIndex === optIdx
+          };
+        }),
+        correctAnswer: correctLetter,
+        explanation: q.explanation || ""
+      };
+    })
+  });
+
   const handleSaveAssessment = async () => {
     if (!editingAssessment) return;
     if (!editingAssessment.title.trim()) {
@@ -581,32 +641,13 @@ export default function StudentDashboardPage({
       return;
     }
 
-    const payload = {
-      submoduleId: editingAssessment.submoduleId,
-      setNumber: editingAssessment.setNumber || 1,
-      title: editingAssessment.title,
-      estimatedTime: Number(editingAssessment.estimatedTime) || 30,
-      questions: editingAssessment.questions.map((q: any, idx: number) => {
-        const correctLetter = String.fromCharCode(65 + q.correctOptionIndex);
-        return {
-          id: q.id || `q-${idx + 1}`,
-          number: idx,
-          type: q.type || "mcq",
-          marks: Number(q.marks) || 1,
-          text: q.text || q.question_text || "",
-          options: q.options.map((optVal: string, optIdx: number) => {
-            const letter = String.fromCharCode(65 + optIdx);
-            return {
-              key: letter,
-              text: optVal,
-              isCorrect: q.correctOptionIndex === optIdx
-            };
-          }),
-          correctAnswer: correctLetter,
-          explanation: q.explanation || ""
-        };
-      })
-    };
+    const payload = buildAssignmentPayload(
+      editingAssessment.submoduleId,
+      editingAssessment.setNumber || 1,
+      editingAssessment.title,
+      Number(editingAssessment.estimatedTime) || 30,
+      editingAssessment.questions
+    );
 
     if (editingAssessment._id) {
       await executeUpdateAssessment(editingAssessment._id, payload);
@@ -751,11 +792,12 @@ export default function StudentDashboardPage({
     }
 
     const updatedQuestions = [...(editingAssessment?.questions || [])];
+    const parsedMarks = Number(questionForm.marks);
     const newQ = {
       id: updatedQuestions[activeQuestionIndex!]?.id || `q-${Date.now()}`,
       number: activeQuestionIndex!,
-      type: questionForm.type || "mcq",
-      marks: Number(questionForm.marks) || 1,
+      type: questionForm.type.trim() || "mcq",
+      marks: !isNaN(parsedMarks) && parsedMarks > 0 ? parsedMarks : 1,
       text: questionForm.text,
       options: [...questionForm.options],
       correctOptionIndex: questionForm.correctOptionIndex,
@@ -773,8 +815,35 @@ export default function StudentDashboardPage({
       questions: updatedQuestions
     });
 
-    setQuestionForm(null);
-    setActiveQuestionIndex(null);
+    resetQuestionModalState();
+  };
+
+  const handleOpenCreateNewSet = (sub: { id: string; title: string }, nextSetNum: number) => {
+    setActiveDropdownSubmoduleId(null);
+    setEditingAssessment({
+      submoduleId: sub.id,
+      submoduleTitle: sub.title,
+      setNumber: nextSetNum,
+      title: `${sub.title} Assignment Set ${nextSetNum}`,
+      estimatedTime: 30,
+      questions: []
+    });
+    setQuestionInputMode("single");
+    setJsonInputText("");
+    setJsonFileName("");
+    setJsonImportError(null);
+    setJsonPreviewCount(0);
+    setJsonDetectedSets([]);
+    setJsonSelectedSetIndices([]);
+    setQuestionForm({
+      text: "",
+      options: ["", "", "", ""],
+      correctOptionIndex: 0,
+      marks: "",
+      type: "",
+      explanation: ""
+    });
+    setActiveQuestionIndex(0);
   };
 
   const resetQuestionModalState = () => {
@@ -785,36 +854,43 @@ export default function StudentDashboardPage({
     setJsonFileName("");
     setJsonImportError(null);
     setJsonPreviewCount(0);
+    setJsonDetectedSets([]);
+    setJsonSelectedSetIndices([]);
   };
 
-  const parseImportedQuestions = (rawJson: string) => {
-    const parsed = JSON.parse(rawJson);
-    let rawList: any[] = [];
-    if (Array.isArray(parsed)) {
-      rawList = parsed;
-    } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.questions)) {
-      rawList = parsed.questions;
-    } else if (parsed && typeof parsed === "object") {
-      rawList = [parsed];
-    } else {
-      throw new Error("JSON must be an array of questions or an object with a \"questions\" array.");
+  const extractSetsFromParsedJson = (parsed: any) => {
+    if (Array.isArray(parsed) && parsed.some((item: any) => item && typeof item === "object" && Array.isArray(item.questions))) {
+      return parsed.filter((item: any) => item && typeof item === "object" && Array.isArray(item.questions));
     }
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.sets) && parsed.sets.some((item: any) => item && typeof item === "object" && Array.isArray(item.questions))) {
+      return parsed.sets.filter((item: any) => item && typeof item === "object" && Array.isArray(item.questions));
+    }
+    return null;
+  };
 
-    if (rawList.length === 0) {
-      throw new Error("No questions found in the provided JSON.");
+  const getDefaultSetIndices = (sets: any[]): number[] => {
+    if (sets.length === 0) return [];
+    if (sets.length === 1) return [0];
+    const matchIdx = sets.findIndex((s: any) => Number(s.setNumber) === Number(editingAssessment?.setNumber));
+    return matchIdx >= 0 ? [matchIdx] : sets.map((_: any, idx: number) => idx);
+  };
+
+  const normalizeImportedQuestions = (rawList: any[], setLabel?: string) => {
+    if (!Array.isArray(rawList) || rawList.length === 0) {
+      throw new Error(setLabel ? `${setLabel} has no questions.` : "No questions found in the provided JSON.");
     }
 
     const baseTimestamp = Date.now();
     return rawList.map((q: any, idx: number) => {
       if (!q || typeof q !== "object") {
-        throw new Error(`Question #${idx + 1} must be a valid JSON object.`);
+        throw new Error(`${setLabel ? `${setLabel} - ` : ""}Question #${idx + 1} must be a valid JSON object.`);
       }
-      const text = String(q.text ?? q.question_text ?? q.questionText ?? q.question ?? "").trim();
+      const text = String(q.text ?? q.questionText ?? q.question_text ?? q.question ?? q.statement ?? q.title ?? "").trim();
       if (!text) {
-        throw new Error(`Question #${idx + 1} is missing question text.`);
+        throw new Error(`${setLabel ? `${setLabel} - ` : ""}Question #${idx + 1} is missing question text.`);
       }
 
-      const type = String(q.type || "mcq").trim() || "mcq";
+      const type = String(q.type ?? q.questionType ?? "mcq").trim() || "mcq";
       const marksNum = Number(q.marks);
       const marks = !isNaN(marksNum) && marksNum > 0 ? marksNum : 1;
       const explanation = String(q.explanation || "");
@@ -840,31 +916,29 @@ export default function StudentDashboardPage({
       }
 
       if (type.toLowerCase() === "mcq" && options.length === 0) {
-        throw new Error(`Question #${idx + 1} must include an "options" array.`);
+        throw new Error(`${setLabel ? `${setLabel} - ` : ""}Question #${idx + 1} must include an "options" array.`);
       }
 
+      const rawCorrect = q.correctAnswer !== undefined ? q.correctAnswer : q.correct_answer;
       if (typeof q.correctOptionIndex === "number" && q.correctOptionIndex >= 0 && q.correctOptionIndex < options.length) {
         correctOptionIndex = q.correctOptionIndex;
-      } else {
-        const rawCorrect = q.correctAnswer !== undefined ? q.correctAnswer : q.correct_answer;
-        if (rawCorrect !== undefined && rawCorrect !== null && rawCorrect !== "") {
-          if (typeof rawCorrect === "number" && rawCorrect >= 0 && rawCorrect < options.length) {
-            correctOptionIndex = rawCorrect;
-          } else {
-            const strVal = String(rawCorrect).trim();
-            const upper = strVal.toUpperCase();
-            if (/^[A-Z]$/.test(upper)) {
-              const letterIdx = upper.charCodeAt(0) - 65;
-              if (letterIdx >= 0 && letterIdx < options.length) {
-                correctOptionIndex = letterIdx;
-              }
-            } else {
-              const matchedIdx = options.findIndex(opt => opt.toLowerCase() === strVal.toLowerCase());
-              if (matchedIdx >= 0) {
-                correctOptionIndex = matchedIdx;
-              } else if (!hasCorrectFromOpt) {
-                correctOptionIndex = 0;
-              }
+      } else if (rawCorrect !== undefined && rawCorrect !== null && rawCorrect !== "") {
+        if (typeof rawCorrect === "number" && rawCorrect >= 0 && rawCorrect < options.length) {
+          correctOptionIndex = rawCorrect;
+        } else {
+          const strVal = String(rawCorrect).trim();
+          const upper = strVal.toUpperCase();
+          if (/^[A-Z]$/.test(upper) && options.length > 0) {
+            const letterIdx = upper.charCodeAt(0) - 65;
+            if (letterIdx >= 0 && letterIdx < options.length) {
+              correctOptionIndex = letterIdx;
+            }
+          } else if (options.length > 0) {
+            const matchedIdx = options.findIndex(opt => opt.toLowerCase() === strVal.toLowerCase());
+            if (matchedIdx >= 0) {
+              correctOptionIndex = matchedIdx;
+            } else if (!hasCorrectFromOpt) {
+              correctOptionIndex = 0;
             }
           }
         }
@@ -875,43 +949,267 @@ export default function StudentDashboardPage({
       }
 
       return {
-        id: q.id || q._id || `q-${baseTimestamp}-${idx}`,
+        id: q.id || q._id || (q.questionNumber !== undefined ? `q-${baseTimestamp}-${q.questionNumber}-${idx}` : `q-${baseTimestamp}-${idx}`),
         number: idx,
         type,
         marks,
         text,
         options,
         correctOptionIndex,
+        ...(options.length === 0 && rawCorrect !== undefined && rawCorrect !== null ? { correctAnswer: String(rawCorrect) } : {}),
         explanation
       };
     });
   };
 
-  const handleJsonFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const parseImportedSets = (rawJson: string, selectedSetIndicesOverride?: number[]) => {
+    const parsed = JSON.parse(rawJson);
+    const sets = extractSetsFromParsedJson(parsed);
+    if (!sets) return null;
+
+    const targetIndices = selectedSetIndicesOverride !== undefined ? selectedSetIndicesOverride : getDefaultSetIndices(sets);
+    if (targetIndices.length === 0) {
+      throw new Error("Please select at least one set to import.");
+    }
+
+    return targetIndices.map((idx: number) => {
+      const s = sets[idx];
+      const label = `Set ${s?.setNumber ?? idx + 1}`;
+      return {
+        title: typeof s?.title === "string" && s.title.trim() ? s.title.trim() : "",
+        estimatedTime: Number(s?.estimatedTime) > 0 ? Number(s.estimatedTime) : 30,
+        questions: normalizeImportedQuestions(s?.questions || [], label),
+      };
+    });
+  };
+
+  const parseImportedQuestions = (rawJson: string, selectedSetIndicesOverride?: number[]) => {
+    const parsedSets = parseImportedSets(rawJson, selectedSetIndicesOverride);
+    if (parsedSets) {
+      return parsedSets.flatMap((s) => s.questions);
+    }
+
+    const parsed = JSON.parse(rawJson);
+    let rawList: any[] = [];
+    if (Array.isArray(parsed)) {
+      rawList = parsed;
+    } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.questions)) {
+      rawList = parsed.questions;
+    } else if (parsed && typeof parsed === "object") {
+      rawList = [parsed];
+    } else {
+      throw new Error("JSON must be an array of questions, an array of sets, or an object with a \"questions\" array.");
+    }
+
+    return normalizeImportedQuestions(rawList);
+  };
+
+  const syncJsonInputState = (content: string, selectedIndicesOverride?: number[]) => {
+    if (!content.trim()) {
+      setJsonImportError(null);
+      setJsonPreviewCount(0);
+      setJsonDetectedSets([]);
+      setJsonSelectedSetIndices([]);
+      return;
+    }
     try {
-      const content = await file.text();
-      setJsonFileName(file.name);
-      setJsonInputText(content);
-      const parsed = parseImportedQuestions(content);
-      setJsonPreviewCount(parsed.length);
+      const parsed = JSON.parse(content);
+      const sets = extractSetsFromParsedJson(parsed);
+      let nextIndices: number[] = [];
+      if (sets) {
+        setJsonDetectedSets(sets.map((s: any, idx: number) => ({
+          setNumber: s.setNumber ?? idx + 1,
+          title: s.title,
+          questionCount: Array.isArray(s.questions) ? s.questions.length : 0
+        })));
+        nextIndices = selectedIndicesOverride !== undefined ? selectedIndicesOverride : getDefaultSetIndices(sets);
+        setJsonSelectedSetIndices(nextIndices);
+      } else {
+        setJsonDetectedSets([]);
+        setJsonSelectedSetIndices([]);
+      }
+      const imported = parseImportedQuestions(content, sets ? nextIndices : undefined);
+      setJsonPreviewCount(imported.length);
       setJsonImportError(null);
     } catch (err: any) {
       setJsonPreviewCount(0);
-      setJsonImportError(err?.message || "Failed to read or parse the selected JSON file.");
+      setJsonImportError(err?.message || "Invalid JSON format.");
+    }
+  };
+
+  const handleJsonFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    try {
+      if (files.length === 1) {
+        const content = await files[0].text();
+        setJsonFileName(files[0].name);
+        setJsonInputText(content);
+        syncJsonInputState(content);
+        return;
+      }
+
+      const fileContents = await Promise.all(
+        files.map(async (file) => ({
+          name: file.name,
+          text: await file.text()
+        }))
+      );
+
+      const combinedSets: any[] = [];
+      for (const { name, text } of fileContents) {
+        let parsed: any;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          throw new Error(`Invalid JSON in file "${name}".`);
+        }
+
+        const sets = extractSetsFromParsedJson(parsed);
+        const fallbackTitle = name.replace(/\.json$/i, "");
+        if (sets) {
+          sets.forEach((s: any, idx: number) => {
+            combinedSets.push({
+              ...s,
+              setNumber: combinedSets.length + 1,
+              title: typeof s?.title === "string" && s.title.trim() ? s.title : `${fallbackTitle}${sets.length > 1 ? ` - Set ${idx + 1}` : ""}`
+            });
+          });
+        } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.questions)) {
+          combinedSets.push({
+            ...parsed,
+            setNumber: combinedSets.length + 1,
+            title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title : fallbackTitle
+          });
+        } else if (Array.isArray(parsed)) {
+          combinedSets.push({
+            setNumber: combinedSets.length + 1,
+            title: fallbackTitle,
+            estimatedTime: 30,
+            questions: parsed
+          });
+        } else if (parsed && typeof parsed === "object") {
+          combinedSets.push({
+            setNumber: combinedSets.length + 1,
+            title: fallbackTitle,
+            estimatedTime: 30,
+            questions: [parsed]
+          });
+        } else {
+          throw new Error(`Unsupported JSON structure in file "${name}".`);
+        }
+      }
+
+      const combinedJson = JSON.stringify(combinedSets, null, 2);
+      setJsonFileName(`${files.length} files: ${files.map((f) => f.name).join(", ")}`);
+      setJsonInputText(combinedJson);
+      syncJsonInputState(combinedJson, combinedSets.map((_, idx) => idx));
+    } catch (err: any) {
+      setJsonPreviewCount(0);
+      setJsonDetectedSets([]);
+      setJsonSelectedSetIndices([]);
+      setJsonImportError(err?.message || "Failed to read or parse the selected JSON files.");
     } finally {
       e.target.value = "";
     }
   };
 
-  const handleImportJsonQuestions = () => {
+  const handleImportJsonQuestions = async () => {
     if (!jsonInputText.trim()) {
       setJsonImportError("Please upload a JSON file or paste JSON content.");
       return;
     }
     try {
-      const imported = parseImportedQuestions(jsonInputText);
+      if (jsonDetectedSets.length > 1 && jsonSelectedSetIndices.length > 1) {
+        const selectedSets = parseImportedSets(jsonInputText, jsonSelectedSetIndices);
+        if (!selectedSets || selectedSets.length === 0) return;
+
+        setImportingSets(true);
+        const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
+        const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        }
+
+        const submoduleId = editingAssessment.submoduleId;
+        const submoduleTitle = editingAssessment.submoduleTitle;
+
+        let maxExistingSetNum = (submoduleSets[submoduleId] || []).reduce(
+          (max, s) => Math.max(max, Number(s.setNumber) || 0),
+          0
+        );
+        try {
+          const existingRes = await fetch(`${baseURL}/api/assignments/admin/submodule/${submoduleId}`, {
+            method: "GET",
+            credentials: "include",
+            headers
+          });
+          if (existingRes.ok) {
+            const existingData = await existingRes.json();
+            if (Array.isArray(existingData)) {
+              maxExistingSetNum = existingData.reduce(
+                (max: number, a: any) => Math.max(max, Number(a.setNumber) || 0),
+                0
+              );
+            }
+          }
+        } catch (err) {
+          console.error("Error checking existing sets:", err);
+        }
+
+        const startSetNum = maxExistingSetNum + 1;
+        let createdCount = 0;
+
+        for (let i = 0; i < selectedSets.length; i++) {
+          const setObj = selectedSets[i];
+          const assignedSetNum = startSetNum + i;
+          const setTitle = setObj.title || `${submoduleTitle} Assignment Set ${assignedSetNum}`;
+          const payload = buildAssignmentPayload(
+            submoduleId,
+            assignedSetNum,
+            setTitle,
+            setObj.estimatedTime,
+            setObj.questions
+          );
+
+          const res = await fetch(`${baseURL}/api/assignments`, {
+            method: "POST",
+            credentials: "include",
+            headers,
+            body: JSON.stringify(payload)
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            if (createdCount > 0) {
+              await fetchCurriculum();
+              await fetchSubmoduleSets(submoduleId);
+            }
+            setJsonImportError(
+              errData.message || `Failed to create Set ${assignedSetNum} (${createdCount} of ${selectedSets.length} created).`
+            );
+            return;
+          }
+          createdCount += 1;
+        }
+
+        resetQuestionModalState();
+        setEditingAssessment(null);
+        await fetchCurriculum();
+        await fetchSubmoduleSets(submoduleId);
+        setStatusMessage({
+          type: "success",
+          title: "Sets Created",
+          message: `Successfully created ${createdCount} separate sets (Set ${startSetNum} to Set ${startSetNum + createdCount - 1}).`
+        });
+        return;
+      }
+
+      const imported = parseImportedQuestions(
+        jsonInputText,
+        jsonDetectedSets.length > 0 ? jsonSelectedSetIndices : undefined
+      );
       const existingValid = (editingAssessment?.questions || []).filter((q: any) => {
         const hasText = Boolean(String(q?.text || "").trim());
         const hasOption = Array.isArray(q?.options) && q.options.some((opt: any) => Boolean(String(opt || "").trim()));
@@ -930,6 +1228,8 @@ export default function StudentDashboardPage({
       resetQuestionModalState();
     } catch (err: any) {
       setJsonImportError(err?.message || "Invalid JSON format.");
+    } finally {
+      setImportingSets(false);
     }
   };
 
@@ -1603,170 +1903,187 @@ export default function StudentDashboardPage({
             </div>
 
             <div className="space-y-4">
-              {phases.map(phase => (
-                <div key={`assess-phase-${phase.id}`} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/50 backdrop-blur-md transition-all shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_20px_rgba(227,30,36,0.05)]">
-                  <div
-                    className="flex items-center justify-between p-4 cursor-pointer hover:bg-[var(--border)]/30 transition-colors"
-                    onClick={() => togglePhase(`assess-${phase.id}`)}
-                  >
-                    <div className="flex items-center gap-3">
-                      {expandedPhases[`assess-${phase.id}`] ? <ChevronDown className="h-5 w-5 text-mst-red transition-transform" /> : <ChevronRight className="h-5 w-5 text-[var(--text-muted)] transition-transform" />}
-                      <div className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${phase.gradient} shadow-inner`}>
-                        <LayoutList className={`h-5 w-5 ${phase.color}`} />
+              {phases.map(phase => {
+                const isDropdownInPhase = phase.modules?.some((m: any) =>
+                  m.submodules?.some((s: any) => s.id === activeDropdownSubmoduleId)
+                );
+                return (
+                  <div key={`assess-phase-${phase.id}`} className={`relative ${isDropdownInPhase ? "z-30" : "z-0"} rounded-2xl border border-[var(--border)] bg-[var(--surface)]/50 backdrop-blur-md transition-all shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_20px_rgba(227,30,36,0.05)]`}>
+                    <div
+                      className="flex items-center justify-between p-4 cursor-pointer hover:bg-[var(--border)]/30 transition-colors"
+                      onClick={() => togglePhase(`assess-${phase.id}`)}
+                    >
+                      <div className="flex items-center gap-3">
+                        {expandedPhases[`assess-${phase.id}`] ? <ChevronDown className="h-5 w-5 text-mst-red transition-transform" /> : <ChevronRight className="h-5 w-5 text-[var(--text-muted)] transition-transform" />}
+                        <div className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${phase.gradient} shadow-inner`}>
+                          <LayoutList className={`h-5 w-5 ${phase.color}`} />
+                        </div>
+                        <h3 className="text-base font-black tracking-tight text-[var(--text)]">{phase.title}</h3>
                       </div>
-                      <h3 className="text-base font-black tracking-tight text-[var(--text)]">{phase.title}</h3>
                     </div>
-                  </div>
 
-                  {expandedPhases[`assess-${phase.id}`] && (
-                    <div className="border-t border-[var(--border)] bg-[var(--bg)]/40 p-5 space-y-3">
-                      {phase.modules.length === 0 ? (
-                        <p className="text-sm font-medium text-[var(--text-muted)] pl-[4.25rem] py-2">No modules available.</p>
-                      ) : (
-                        phase.modules.map((mod: any) => (
-                          <div key={`assess-mod-${mod.id}`} className="ml-[4.25rem] rounded-xl border border-[var(--border)]/60 bg-[var(--surface)] shadow-sm transition-all hover:border-[var(--border)]">
-                            <div
-                              className="flex items-center justify-between p-3.5 cursor-pointer hover:bg-[var(--border)]/20 transition-colors"
-                              onClick={() => toggleModule(`assess-${mod.id}`)}
-                            >
-                              <div className="flex items-center gap-3">
-                                {expandedModules[`assess-${mod.id}`] ? <ChevronDown className="h-4 w-4 text-purple-500 transition-transform" /> : <ChevronRight className="h-4 w-4 text-[var(--text-muted)] transition-transform" />}
-                                <BookOpen className="h-4 w-4 text-purple-400" />
-                                <span className="font-bold text-sm text-[var(--text)]">{mod.title}</span>
-                              </div>
-                            </div>
+                    {expandedPhases[`assess-${phase.id}`] && (
+                      <div className="border-t border-[var(--border)] bg-[var(--bg)]/40 p-5 space-y-3">
+                        {phase.modules.length === 0 ? (
+                          <p className="text-sm font-medium text-[var(--text-muted)] pl-[4.25rem] py-2">No modules available.</p>
+                        ) : (
+                          phase.modules.map((mod: any) => {
+                            const isDropdownInModule = mod.submodules?.some(
+                              (s: any) => s.id === activeDropdownSubmoduleId
+                            );
+                            return (
+                              <div key={`assess-mod-${mod.id}`} className={`relative ${isDropdownInModule ? "z-20" : ""} ml-[4.25rem] rounded-xl border border-[var(--border)]/60 bg-[var(--surface)] shadow-sm transition-all hover:border-[var(--border)]`}>
+                                <div
+                                  className="flex items-center justify-between p-3.5 cursor-pointer hover:bg-[var(--border)]/20 transition-colors"
+                                  onClick={() => toggleModule(`assess-${mod.id}`)}
+                                >
+                                  <div className="flex items-center gap-3">
+                                    {expandedModules[`assess-${mod.id}`] ? <ChevronDown className="h-4 w-4 text-purple-500 transition-transform" /> : <ChevronRight className="h-4 w-4 text-[var(--text-muted)] transition-transform" />}
+                                    <BookOpen className="h-4 w-4 text-purple-400" />
+                                    <span className="font-bold text-sm text-[var(--text)]">{mod.title}</span>
+                                  </div>
+                                </div>
 
-                            {expandedModules[`assess-${mod.id}`] && (
-                              <div className="border-t border-[var(--border)]/40 bg-gradient-to-b from-[var(--bg)]/50 to-transparent p-2 pl-[2.25rem] space-y-2">
-                                {mod.submodules.length === 0 ? (
-                                  <p className="text-xs font-medium text-[var(--text-muted)] py-2">No submodules added.</p>
-                                ) : (
-                                  mod.submodules.map((sub: any) => {
-                                    const sets = submoduleSets[sub.id] || [];
-                                    const nextSetNum = sets.length > 0 ? Math.max(...sets.map(s => s.setNumber)) + 1 : 1;
-                                    return (
-                                      <div key={`assess-sub-${sub.id}`} className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-3 sm:p-4 bg-[var(--surface)] border border-[var(--border)]/60 hover:border-purple-500/40 hover:shadow-md hover:shadow-purple-500/5 transition-all">
-                                        <div className="flex items-start gap-3">
-                                          <div className="mt-0.5 rounded-lg bg-emerald-500/10 p-2">
-                                            <FileText className="h-4 w-4 text-emerald-500" />
-                                          </div>
-                                          <div>
-                                            <span className="block text-sm font-bold text-[var(--text)]">{sub.title}</span>
-                                          </div>
-                                        </div>
-                                        <div className="flex items-center gap-2 self-end sm:self-auto">
-                                          <div className="relative add-question-container">
-                                            <button
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                const isOpening = activeDropdownSubmoduleId !== sub.id;
-                                                setActiveDropdownSubmoduleId(isOpening ? sub.id : null);
-                                                if (isOpening) {
-                                                  fetchSubmoduleSets(sub.id);
-                                                }
-                                              }}
-                                              className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-black hover:border-mst-red/30 hover:bg-mst-red/10 hover:text-mst-red transition-all shadow-sm"
-                                            >
-                                              <Plus className="h-3.5 w-3.5" /> Add Question
-                                            </button>
-                                            {activeDropdownSubmoduleId === sub.id && (
-                                              <div className="absolute right-0 mt-1.5 z-50 min-w-[10rem] rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-xl py-1 text-xs text-[var(--text)]">
-                                                {loadingSets[sub.id] ? (
-                                                  <div className="px-3 py-2 text-xs text-[var(--text-muted)] font-medium">
-                                                    Loading sets...
+                                {expandedModules[`assess-${mod.id}`] && (
+                                  <div className="border-t border-[var(--border)]/40 bg-gradient-to-b from-[var(--bg)]/50 to-transparent p-2 pl-[2.25rem] space-y-2">
+                                    {mod.submodules.length === 0 ? (
+                                      <p className="text-xs font-medium text-[var(--text-muted)] py-2">No submodules added.</p>
+                                    ) : (
+                                      mod.submodules.map((sub: any) => {
+                                        const sets = submoduleSets[sub.id] || [];
+                                        const nextSetNum = sets.length > 0 ? Math.max(...sets.map(s => s.setNumber)) + 1 : 1;
+                                        const isDropdownOpen = activeDropdownSubmoduleId === sub.id;
+                                        return (
+                                          <div key={`assess-sub-${sub.id}`} className={`relative ${isDropdownOpen ? "z-30" : ""} group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-3 sm:p-4 bg-[var(--surface)] border border-[var(--border)]/60 hover:border-purple-500/40 hover:shadow-md hover:shadow-purple-500/5 transition-all`}>
+                                            <div className="flex items-start gap-3">
+                                              <div className="mt-0.5 rounded-lg bg-emerald-500/10 p-2">
+                                                <FileText className="h-4 w-4 text-emerald-500" />
+                                              </div>
+                                              <div>
+                                                <span className="block text-sm font-bold text-[var(--text)]">{sub.title}</span>
+                                              </div>
+                                            </div>
+                                            <div className="flex items-center gap-2 self-end sm:self-auto">
+                                              <div className="relative add-question-container">
+                                                <button
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    const isOpening = activeDropdownSubmoduleId !== sub.id;
+                                                    setActiveDropdownSubmoduleId(isOpening ? sub.id : null);
+                                                    if (isOpening) {
+                                                      fetchSubmoduleSets(sub.id);
+                                                    }
+                                                  }}
+                                                  className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-black hover:border-mst-red/30 hover:bg-mst-red/10 hover:text-mst-red transition-all shadow-sm"
+                                                >
+                                                  <Plus className="h-3.5 w-3.5" /> Add Question
+                                                </button>
+                                                {activeDropdownSubmoduleId === sub.id && (
+                                                  <div className="absolute right-0 mt-1.5 z-[60] w-56 rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl text-xs text-[var(--text)] overflow-hidden">
+                                                    {loadingSets[sub.id] ? (
+                                                      <div className="px-3 py-3 text-xs text-[var(--text-muted)] font-medium">
+                                                        Loading sets...
+                                                      </div>
+                                                    ) : setsError[sub.id] ? (
+                                                      <>
+                                                        <div className="px-3 py-2.5 text-[11px] text-red-500 font-semibold">
+                                                          {setsError[sub.id]}
+                                                        </div>
+                                                        <div className="border-t border-[var(--border)]/60 bg-[var(--surface)] p-1 flex items-center justify-between gap-1">
+                                                          <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              fetchSubmoduleSets(sub.id);
+                                                            }}
+                                                            className="px-2.5 py-2 rounded-lg hover:bg-[var(--border)]/30 text-[var(--text)] font-bold transition-colors"
+                                                          >
+                                                            Retry
+                                                          </button>
+                                                          <button
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              handleOpenCreateNewSet(sub, nextSetNum);
+                                                            }}
+                                                            className="px-2.5 py-2 rounded-lg hover:bg-emerald-500/10 text-emerald-500 font-bold transition-colors flex items-center gap-1"
+                                                          >
+                                                            <Plus className="h-3.5 w-3.5" /> Create New Set
+                                                          </button>
+                                                        </div>
+                                                      </>
+                                                    ) : (
+                                                      <>
+                                                        <div className="px-3 py-2 border-b border-[var(--border)]/50 bg-[var(--bg)]/40 flex items-center justify-between">
+                                                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                                            Available Sets
+                                                          </span>
+                                                          <span className="text-[10px] font-bold text-[var(--text)] bg-[var(--border)]/50 px-1.5 py-0.5 rounded-full">
+                                                            {sets.length}
+                                                          </span>
+                                                        </div>
+                                                        {sets.length > 0 ? (
+                                                          <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]/20 py-1">
+                                                            {sets.map((set) => (
+                                                              <button
+                                                                key={set.setNumber}
+                                                                onClick={async (e) => {
+                                                                  e.stopPropagation();
+                                                                  setActiveDropdownSubmoduleId(null);
+                                                                  await handleOpenAssessment(sub.id, sub.title, true, set.setNumber);
+                                                                }}
+                                                                className="w-full text-left px-3 py-2 hover:bg-[var(--border)]/30 font-semibold transition-colors text-[var(--text)] flex justify-between items-center"
+                                                              >
+                                                                <span>Set {set.setNumber}</span>
+                                                                <span className="text-[10px] text-[var(--text-muted)] bg-[var(--border)]/40 px-1.5 py-0.5 rounded-full">
+                                                                  {set.questionCount} Qs
+                                                                </span>
+                                                              </button>
+                                                            ))}
+                                                          </div>
+                                                        ) : (
+                                                          <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)] font-medium">
+                                                            No sets created yet
+                                                          </div>
+                                                        )}
+                                                        <div className="border-t border-[var(--border)]/60 bg-[var(--surface)] p-1">
+                                                          <button
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              handleOpenCreateNewSet(sub, nextSetNum);
+                                                            }}
+                                                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-emerald-500/10 text-emerald-500 font-bold transition-colors flex items-center gap-1.5"
+                                                          >
+                                                            <Plus className="h-3.5 w-3.5" /> Create New Set
+                                                          </button>
+                                                        </div>
+                                                      </>
+                                                    )}
                                                   </div>
-                                                ) : (
-                                                  <>
-                                                    {sets.map((set) => (
-                                                      <button
-                                                        key={set.setNumber}
-                                                        onClick={async (e) => {
-                                                          e.stopPropagation();
-                                                          setActiveDropdownSubmoduleId(null);
-                                                          await handleOpenAssessment(sub.id, sub.title, true, set.setNumber);
-                                                        }}
-                                                        className="w-full text-left px-3 py-2 hover:bg-[var(--border)]/30 font-semibold transition-colors text-[var(--text)] flex justify-between items-center"
-                                                      >
-                                                        <span>Set {set.setNumber}</span>
-                                                        <span className="text-[10px] text-[var(--text-muted)] bg-[var(--border)]/40 px-1.5 py-0.5 rounded-full">
-                                                          {set.questionCount} Qs
-                                                        </span>
-                                                      </button>
-                                                    ))}
-                                                    {sets.length > 0 && <div className="border-t border-[var(--border)]/40 my-1" />}
-                                                    <button
-                                                      onClick={async (e) => {
-                                                        e.stopPropagation();
-                                                        setActiveDropdownSubmoduleId(null);
-                                                        try {
-                                                          const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
-                                                          const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
-                                                          const headers: Record<string, string> = { "Content-Type": "application/json" };
-                                                          if (token) {
-                                                            headers["Authorization"] = `Bearer ${token}`;
-                                                          }
-                                                          const response = await fetch(`${baseURL}/api/assignments`, {
-                                                            method: "POST",
-                                                            credentials: "include",
-                                                            headers,
-                                                            body: JSON.stringify({
-                                                              submoduleId: sub.id,
-                                                              setNumber: nextSetNum,
-                                                              title: `${sub.title} Assignment Set ${nextSetNum}`,
-                                                              estimatedTime: 30,
-                                                              questions: [{}]
-                                                            })
-                                                          });
-                                                          if (response.ok) {
-                                                            await fetchSubmoduleSets(sub.id);
-                                                            await handleOpenAssessment(sub.id, sub.title, true, nextSetNum);
-                                                          } else {
-                                                            const errData = await response.json().catch(() => ({}));
-                                                            setStatusMessage({
-                                                              type: "error",
-                                                              title: "Failed to Create Set",
-                                                              message: errData.message || response.statusText || "Failed to create new set"
-                                                            });
-                                                          }
-                                                        } catch (error: any) {
-                                                          console.error("Error creating assessment set:", error);
-                                                          setStatusMessage({
-                                                            type: "error",
-                                                            title: "Error",
-                                                            message: error.message || String(error)
-                                                          });
-                                                        }
-                                                      }}
-                                                      className="w-full text-left px-3 py-2 hover:bg-emerald-500/10 text-emerald-500 font-bold transition-colors flex items-center gap-1"
-                                                    >
-                                                      <Plus className="h-3 w-3" /> Create New Set
-                                                    </button>
-                                                  </>
                                                 )}
                                               </div>
-                                            )}
+                                              <button
+                                                onClick={() => handleDeleteAssessmentFromList(sub.id, sub.title)}
+                                                className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-black hover:border-mst-red/30 hover:bg-mst-red/10 hover:text-mst-red transition-all shadow-sm"
+                                                title="Delete Assessment"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5" /> Delete
+                                              </button>
+                                            </div>
                                           </div>
-                                          <button
-                                            onClick={() => handleDeleteAssessmentFromList(sub.id, sub.title)}
-                                            className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-black hover:border-mst-red/30 hover:bg-mst-red/10 hover:text-mst-red transition-all shadow-sm"
-                                            title="Delete Assessment"
-                                          >
-                                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                                          </button>
-                                        </div>
-                                      </div>
-                                    );
-                                  })
+                                        );
+                                      })
+                                    )}
+                                  </div>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1863,12 +2180,14 @@ export default function StudentDashboardPage({
                       setJsonFileName("");
                       setJsonImportError(null);
                       setJsonPreviewCount(0);
+                      setJsonDetectedSets([]);
+                      setJsonSelectedSetIndices([]);
                       setQuestionForm({
                         text: "",
                         options: ["", "", "", ""],
                         correctOptionIndex: 0,
-                        marks: 1,
-                        type: "mcq",
+                        marks: "",
+                        type: "",
                         explanation: ""
                       });
                       setActiveQuestionIndex(editingAssessment.questions.length);
@@ -1907,6 +2226,8 @@ export default function StudentDashboardPage({
                                 setJsonFileName("");
                                 setJsonImportError(null);
                                 setJsonPreviewCount(0);
+                                setJsonDetectedSets([]);
+                                setJsonSelectedSetIndices([]);
                                 setQuestionForm({
                                   text: q.text || "",
                                   options: [...q.options],
@@ -2012,7 +2333,7 @@ export default function StudentDashboardPage({
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0)
-                    ? "Upload a JSON file or paste JSON to add questions in bulk."
+                    ? "Upload one or multiple JSON files or paste JSON to add questions/sets in bulk."
                     : "Define multiple-choice choices and correct answer."}
                 </p>
               </div>
@@ -2033,11 +2354,10 @@ export default function StudentDashboardPage({
                       setQuestionInputMode("single");
                       setJsonImportError(null);
                     }}
-                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
-                      questionInputMode === "single"
-                        ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
+                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${questionInputMode === "single"
+                      ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Single Question
@@ -2048,11 +2368,10 @@ export default function StudentDashboardPage({
                       setQuestionInputMode("json");
                       setJsonImportError(null);
                     }}
-                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${
-                      questionInputMode === "json"
-                        ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
+                    className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all ${questionInputMode === "json"
+                      ? "bg-[var(--surface)] text-[var(--text)] shadow-sm border border-[var(--border)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
                   >
                     <Upload className="h-3.5 w-3.5" />
                     Upload / Paste JSON
@@ -2063,34 +2382,88 @@ export default function StudentDashboardPage({
               {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0) ? (
                 <div className="space-y-4">
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[var(--text)]">Upload JSON File</label>
+                    <label className="mb-1.5 block text-xs font-bold text-[var(--text)]">Upload JSON File(s)</label>
                     <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--bg)]/40 p-5 text-center cursor-pointer hover:border-mst-red/50 hover:bg-mst-red/5 transition-all">
                       <div className="rounded-xl bg-mst-red/10 p-2.5 text-mst-red">
                         <Upload className="h-5 w-5" />
                       </div>
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-[var(--text)]">
-                          {jsonFileName ? jsonFileName : "Click to choose a .json file"}
+                      <div className="space-y-0.5 max-w-full px-2">
+                        <p className="text-xs font-bold text-[var(--text)] break-words">
+                          {jsonFileName ? jsonFileName : "Click to choose one or multiple .json files"}
                         </p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          Supports an array of questions or an object with a &quot;questions&quot; array
+                          Supports single or multiple JSON files (questions arrays, set objects, or assessment set JSON files)
                         </p>
                       </div>
                       <input
                         type="file"
                         accept=".json,application/json"
+                        multiple
                         onChange={handleJsonFileUpload}
                         className="hidden"
                       />
                     </label>
                   </div>
 
+                  {jsonDetectedSets.length > 1 && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-[var(--text)]">
+                        Detected {jsonDetectedSets.length} Sets in JSON — Select One or Multiple Sets to Import
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {jsonDetectedSets.map((s, idx) => {
+                          const isSelected = jsonSelectedSetIndices.includes(idx);
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => {
+                                const nextIndices = isSelected
+                                  ? jsonSelectedSetIndices.filter((i) => i !== idx)
+                                  : [...jsonSelectedSetIndices, idx].sort((a, b) => a - b);
+                                syncJsonInputState(jsonInputText, nextIndices);
+                              }}
+                              className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${isSelected
+                                ? "border-mst-red bg-mst-red/10 text-mst-red"
+                                : "border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                                }`}
+                            >
+                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
+                              Set {s.setNumber ?? idx + 1} ({s.questionCount} Qs)
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allSelected = jsonSelectedSetIndices.length === jsonDetectedSets.length;
+                            const nextIndices = allSelected
+                              ? []
+                              : jsonDetectedSets.map((_, idx) => idx);
+                            syncJsonInputState(jsonInputText, nextIndices);
+                          }}
+                          className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${jsonSelectedSetIndices.length === jsonDetectedSets.length
+                            ? "border-mst-red bg-mst-red/10 text-mst-red"
+                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                            }`}
+                        >
+                          {jsonSelectedSetIndices.length === jsonDetectedSets.length && (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          All Sets ({jsonDetectedSets.reduce((acc, s) => acc + s.questionCount, 0)} Qs)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-bold text-[var(--text)]">Or Paste JSON</label>
                       {jsonPreviewCount > 0 && !jsonImportError && (
                         <span className="text-[11px] font-bold text-emerald-500">
-                          {jsonPreviewCount} question{jsonPreviewCount === 1 ? "" : "s"} ready to import
+                          {jsonDetectedSets.length > 1 && jsonSelectedSetIndices.length > 1
+                            ? `${jsonPreviewCount} questions across ${jsonSelectedSetIndices.length} separate sets ready to create`
+                            : `${jsonPreviewCount} question${jsonPreviewCount === 1 ? "" : "s"} ready to import`}
                         </span>
                       )}
                     </div>
@@ -2099,19 +2472,7 @@ export default function StudentDashboardPage({
                       onChange={e => {
                         const val = e.target.value;
                         setJsonInputText(val);
-                        if (!val.trim()) {
-                          setJsonImportError(null);
-                          setJsonPreviewCount(0);
-                          return;
-                        }
-                        try {
-                          const parsed = parseImportedQuestions(val);
-                          setJsonPreviewCount(parsed.length);
-                          setJsonImportError(null);
-                        } catch (err: any) {
-                          setJsonPreviewCount(0);
-                          setJsonImportError(err?.message || "Invalid JSON format.");
-                        }
+                        syncJsonInputState(val);
                       }}
                       rows={9}
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none"
@@ -2127,88 +2488,89 @@ export default function StudentDashboardPage({
                 </div>
               ) : (
                 <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-bold text-[var(--text)]">Type</label>
-                  <input
-                    type="text"
-                    value={questionForm.type}
-                    onChange={e => setQuestionForm({ ...questionForm, type: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] focus:border-purple-500/50 focus:outline-none"
-                    placeholder="e.g. mcq"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-[var(--text)]">Marks</label>
-                  <input
-                    type="number"
-                    value={questionForm.marks}
-                    onChange={e => setQuestionForm({ ...questionForm, marks: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] focus:border-purple-500/50 focus:outline-none"
-                    min="1"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[var(--text)]">Question Text</label>
-                <textarea
-                  value={questionForm.text}
-                  onChange={e => setQuestionForm({ ...questionForm, text: e.target.value })}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none min-h-[60px] h-16"
-                  placeholder="e.g. What is a smart contract?"
-                />
-              </div>
-
-              <div>
-                <label className="mb-2.5 block text-xs font-bold text-[var(--text)]">Answer Choices</label>
-                <div className="space-y-2.5">
-                  {questionForm.options.map((opt, idx) => (
-                    <div
-                      key={idx}
-                      className={`flex items-center gap-3 rounded-xl border p-1.5 pl-3 transition-all ${questionForm.correctOptionIndex === idx
-                        ? "border-emerald-500/50 bg-emerald-500/5 shadow-[0_0_10px_rgba(16,185,129,0.05)]"
-                        : "border-[var(--border)] bg-[var(--bg)]"
-                        }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setQuestionForm({ ...questionForm, correctOptionIndex: idx })}
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${questionForm.correctOptionIndex === idx
-                          ? "border-emerald-500 bg-emerald-500 text-white"
-                          : "border-[var(--text-muted)] hover:border-[var(--text)]"
-                          }`}
-                      >
-                        {questionForm.correctOptionIndex === idx && <CheckCircle2 className="h-3 w-3" />}
-                      </button>
-                      <span className="text-xs font-black uppercase text-[var(--text-muted)] w-4 text-center">
-                        {String.fromCharCode(65 + idx)}
-                      </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-bold text-[var(--text)]">Type</label>
                       <input
                         type="text"
-                        value={opt}
-                        onChange={e => {
-                          const newOpts = [...questionForm.options];
-                          newOpts[idx] = e.target.value;
-                          setQuestionForm({ ...questionForm, options: newOpts });
-                        }}
-                        className="flex-1 bg-transparent py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:outline-none"
-                        placeholder={`Choice ${String.fromCharCode(65 + idx)}`}
+                        value={questionForm.type}
+                        onChange={e => setQuestionForm({ ...questionForm, type: e.target.value })}
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none"
+                        placeholder="e.g. mcq"
                       />
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[var(--text)]">Marks</label>
+                      <input
+                        type="number"
+                        value={questionForm.marks}
+                        onChange={e => setQuestionForm({ ...questionForm, marks: e.target.value === "" ? "" : Number(e.target.value) })}
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none"
+                        placeholder="e.g. 1"
+                        min="1"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[var(--text)]">Explanation (Optional)</label>
-                <textarea
-                  value={questionForm.explanation}
-                  onChange={e => setQuestionForm({ ...questionForm, explanation: e.target.value })}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none min-h-[50px] h-12"
-                  placeholder="Explain why this option is correct..."
-                />
-              </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[var(--text)]">Question Text</label>
+                    <textarea
+                      value={questionForm.text}
+                      onChange={e => setQuestionForm({ ...questionForm, text: e.target.value })}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none min-h-[60px] h-16"
+                      placeholder="e.g. What is a smart contract?"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2.5 block text-xs font-bold text-[var(--text)]">Answer Choices</label>
+                    <div className="space-y-2.5">
+                      {questionForm.options.map((opt, idx) => (
+                        <div
+                          key={idx}
+                          className={`flex items-center gap-3 rounded-xl border p-1.5 pl-3 transition-all ${questionForm.correctOptionIndex === idx
+                            ? "border-emerald-500/50 bg-emerald-500/5 shadow-[0_0_10px_rgba(16,185,129,0.05)]"
+                            : "border-[var(--border)] bg-[var(--bg)]"
+                            }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setQuestionForm({ ...questionForm, correctOptionIndex: idx })}
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${questionForm.correctOptionIndex === idx
+                              ? "border-emerald-500 bg-emerald-500 text-white"
+                              : "border-[var(--text-muted)] hover:border-[var(--text)]"
+                              }`}
+                          >
+                            {questionForm.correctOptionIndex === idx && <CheckCircle2 className="h-3 w-3" />}
+                          </button>
+                          <span className="text-xs font-black uppercase text-[var(--text-muted)] w-4 text-center">
+                            {String.fromCharCode(65 + idx)}
+                          </span>
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={e => {
+                              const newOpts = [...questionForm.options];
+                              newOpts[idx] = e.target.value;
+                              setQuestionForm({ ...questionForm, options: newOpts });
+                            }}
+                            className="flex-1 bg-transparent py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:outline-none"
+                            placeholder={`Choice ${String.fromCharCode(65 + idx)}`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[var(--text)]">Explanation (Optional)</label>
+                    <textarea
+                      value={questionForm.explanation}
+                      onChange={e => setQuestionForm({ ...questionForm, explanation: e.target.value })}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]/50 focus:border-purple-500/50 focus:outline-none min-h-[50px] h-12"
+                      placeholder="Explain why this option is correct..."
+                    />
+                  </div>
                 </>
               )}
             </div>
@@ -2224,10 +2586,16 @@ export default function StudentDashboardPage({
               {questionInputMode === "json" && activeQuestionIndex >= (editingAssessment?.questions?.length || 0) ? (
                 <button
                   type="button"
+                  disabled={importingSets}
                   onClick={handleImportJsonQuestions}
-                  className="flex items-center gap-1.5 rounded-xl bg-mst-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-mst-red/20 hover:brightness-110 transition-all"
+                  className="flex items-center gap-1.5 rounded-xl bg-mst-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-mst-red/20 hover:brightness-110 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Upload className="h-4 w-4" /> Import Questions
+                  <Upload className="h-4 w-4" />{" "}
+                  {importingSets
+                    ? "Creating Sets..."
+                    : jsonDetectedSets.length > 1 && jsonSelectedSetIndices.length > 1
+                      ? `Create ${jsonSelectedSetIndices.length} Sets`
+                      : "Import Questions"}
                 </button>
               ) : (
                 <button
