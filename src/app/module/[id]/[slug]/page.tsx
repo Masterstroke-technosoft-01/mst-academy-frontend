@@ -45,7 +45,14 @@ export async function generateMetadata({
         }
       }
 
-      if (!dbMod || !dbSub) return { title: "Lesson Not Found" };
+      if (!dbMod) return { title: "Lesson Not Found" };
+      if (!dbSub) {
+        // Server-side metadata lacks client auth headers; avoid showing "Lesson Not Found" for auth-gated lessons.
+        if (subRes.status === 401 || subRes.status === 403) {
+          return { title: dbMod.title || "Lesson" };
+        }
+        return { title: "Lesson Not Found" };
+      }
 
       return {
         title: `${dbSub.title} - Module ${dbMod.title}`,
