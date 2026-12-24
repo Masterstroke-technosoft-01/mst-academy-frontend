@@ -176,6 +176,12 @@ export function DynamicLessonLoader({ id, slug }: DynamicLessonLoaderProps) {
         const moduleData = modJson.module;
         setMockMod(moduleData);
 
+        if (subData?.title) {
+          document.title = moduleData?.title
+            ? `${subData.title} - Module ${moduleData.title} | Masterstroke Academy`
+            : `${subData.title} | Masterstroke Academy`;
+        }
+
         const submodules = moduleData?.submodules?.data || [];
         const currentIndex = submodules.findIndex(
           (sub: any) => String(sub._id || sub.id) === String(slug) || String(sub._id) === String(subData._id)
