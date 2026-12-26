@@ -1109,9 +1109,37 @@ export default function AssessmentViewer({
               </div>
 
               {/* Question Text */}
-              <h2 className="text-xl sm:text-2xl font-bold text-[var(--text)] mb-6">
-                {currentQuestion.questionText || currentQuestion.statement}
-              </h2>
+              {currentQuestion.type === "PRACTICAL" ? (() => {
+                const rawText = (currentQuestion.questionText || currentQuestion.statement || "").trim();
+                const newlineIdx = rawText.indexOf("\n");
+                if (newlineIdx !== -1) {
+                  const heading = rawText.slice(0, newlineIdx).trim();
+                  const body = rawText.slice(newlineIdx + 1).trim();
+                  return (
+                    <div className="mb-6 space-y-2.5 text-left">
+                      <h2 className="text-lg sm:text-xl font-bold leading-snug text-[var(--text)]">
+                        {heading}
+                      </h2>
+                      {body && (
+                        <p className="text-sm sm:text-base font-normal leading-relaxed text-[var(--text)]/90 whitespace-pre-line">
+                          {body}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <div className="mb-6 text-left">
+                    <p className="text-base sm:text-[17px] font-medium leading-relaxed text-[var(--text)]">
+                      {rawText}
+                    </p>
+                  </div>
+                );
+              })() : (
+                <h2 className="text-xl sm:text-2xl font-bold text-[var(--text)] mb-6">
+                  {currentQuestion.questionText || currentQuestion.statement}
+                </h2>
+              )}
 
               {currentQuestion.type === "PRACTICAL" && currentQuestion.instructions && (
                 <div className="mt-4 mb-6 p-5 rounded-xl border border-[var(--border)] bg-[var(--bg-muted)]/50 space-y-6">
