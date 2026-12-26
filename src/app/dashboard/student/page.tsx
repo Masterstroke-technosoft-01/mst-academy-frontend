@@ -34,7 +34,8 @@ export default function StudentDashboardPage({
     // { name: "Priya M.", joinedAt: "21 May 2026", status: "Completed course", eligible: true },
     // { name: "Rohit D.", joinedAt: "24 May 2026", status: "Completed course", eligible: true },
   ] as { name: string; joinedAt: string; status: string; eligible: boolean }[];
-  const referralCode = user ? `MST-${user.id.slice(-6).toUpperCase()}` : "";
+  const userId = user?.id || (user as any)?._id || "";
+  const referralCode = userId ? `MST-${String(userId).slice(-6).toUpperCase()}` : "";
   const referralLink = user ? `https://masterstroke.academy/register?ref=${referralCode}` : "";
   // let [referralRecords, setReferralRecords] = useState([]);
 
@@ -50,7 +51,7 @@ export default function StudentDashboardPage({
           method: "GET",
           credentials: "include",
           headers: {
-            "x-user-id": user.id,
+            "x-user-id": userId,
             "x-user-email": user.email,
             "Content-Type": "application/json",
           },
