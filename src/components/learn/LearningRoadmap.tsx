@@ -31,6 +31,7 @@ import {
   PASS_THRESHOLD,
 } from "@/lib/progress";
 import { useAuth } from "@/components/AuthProvider";
+import { setSession } from "@/lib/auth";
 import {
   AlertCircle,
   Clock,
@@ -568,7 +569,7 @@ function ProgressRing({ value }: { value: number }) {
 export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum: Curriculum }) {
   const { theme } = useTheme();
   const isLight = theme === "light";
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
 
   const [mounted, setMounted] = useState(false);
   const [showMobileWarningPopup, setShowMobileWarningPopup] = useState(false);
@@ -691,14 +692,18 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
       }
     }
     async function loadData() {
-      if (user) {
-        const freshUser = await fetchProfile();
+      const freshUser = await fetchProfile();
+      if (freshUser) {
+        if (!user) {
+          setSession(freshUser);
+          refresh();
+        }
         await fetchDiscount();
         await checkPaymentStatus(freshUser);
       }
     }
     loadData();
-  }, [user, baseURL]);
+  }, [user?.id, baseURL]);
 
   // Payment proof submission (same form + API as the dashboard's "Request Course Allocation").
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);

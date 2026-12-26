@@ -180,8 +180,13 @@ function setSessionCookie(active: boolean) {
 
 export function setSession(user: AuthUser | null) {
   if (user) {
-    const { password: _pw, ...safe } = user;
-    localStorage.setItem(SESSION_KEY, JSON.stringify(safe));
+    const { password: _pw, ...safe } = user as AuthUser & { _id?: string; name?: string };
+    const normalized: AuthUser = {
+      ...safe,
+      id: safe.id || safe._id || "",
+      fullName: safe.fullName || safe.name || safe.email || "Learner",
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
     setSessionCookie(true);
   } else {
     localStorage.removeItem(SESSION_KEY);
