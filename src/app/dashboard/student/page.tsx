@@ -2055,7 +2055,7 @@ export default function StudentDashboardPage({
                                                   <Plus className="h-3.5 w-3.5" /> Add Question
                                                 </button>
                                                 {activeDropdownSubmoduleId === sub.id && (
-                                                  <div className="absolute right-0 mt-1.5 z-[60] w-64 rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl text-xs text-[var(--text)] overflow-hidden">
+                                                  <div className="absolute right-0 mt-1.5 z-[60] w-56 rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl text-xs text-[var(--text)] overflow-hidden">
                                                     {loadingSets[sub.id] ? (
                                                       <div className="px-3 py-3 text-xs text-[var(--text-muted)] font-medium">
                                                         Loading sets...
@@ -2089,103 +2089,36 @@ export default function StudentDashboardPage({
                                                       </>
                                                     ) : (
                                                       <>
-                                                        <div className="px-3 py-2 border-b border-[var(--border)]/50 bg-[var(--bg)]/40 flex items-center justify-between gap-2">
-                                                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
+                                                        <div className="px-3 py-2 border-b border-[var(--border)]/50 bg-[var(--bg)]/40 flex items-center justify-between">
+                                                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                                                             Available Sets
                                                           </span>
-                                                          <div className="flex items-center gap-2 shrink-0">
-                                                            {sets.length > 0 && (
-                                                              <label
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                className="flex items-center gap-1 cursor-pointer select-none text-[10px] font-bold text-[var(--text-muted)] hover:text-[var(--text)] whitespace-nowrap"
-                                                              >
-                                                                <input
-                                                                  type="checkbox"
-                                                                  checked={sets.length > 0 && sets.every(s => (selectedSetsToDelete[sub.id] || []).includes(s.setNumber))}
-                                                                  onChange={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setSelectedSetsToDelete(prev => ({
-                                                                      ...prev,
-                                                                      [sub.id]: e.target.checked ? sets.map(s => s.setNumber) : []
-                                                                    }));
-                                                                  }}
-                                                                  className="h-3 w-3 rounded border-[var(--border)] accent-mst-red cursor-pointer"
-                                                                />
-                                                                <span>Select All</span>
-                                                              </label>
-                                                            )}
-                                                            <span className="text-[10px] font-bold text-[var(--text)] bg-[var(--border)]/50 px-1.5 py-0.5 rounded-full">
-                                                              {sets.length}
-                                                            </span>
-                                                          </div>
+                                                          <span className="text-[10px] font-bold text-[var(--text)] bg-[var(--border)]/50 px-1.5 py-0.5 rounded-full">
+                                                            {sets.length}
+                                                          </span>
                                                         </div>
                                                         {sets.length > 0 ? (
                                                           <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]/20 py-1">
-                                                            {sets.map((set) => {
-                                                              const isChecked = (selectedSetsToDelete[sub.id] || []).includes(set.setNumber);
-                                                              return (
-                                                                <div
-                                                                  key={set.setNumber}
-                                                                  className="w-full px-3 py-2 hover:bg-[var(--border)]/30 font-semibold transition-colors text-[var(--text)] flex justify-between items-center gap-2"
-                                                                >
-                                                                  <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                                    <input
-                                                                      type="checkbox"
-                                                                      checked={isChecked}
-                                                                      onClick={(e) => e.stopPropagation()}
-                                                                      onChange={(e) => {
-                                                                        e.stopPropagation();
-                                                                        setSelectedSetsToDelete(prev => {
-                                                                          const current = prev[sub.id] || [];
-                                                                          const next = e.target.checked
-                                                                            ? [...current, set.setNumber]
-                                                                            : current.filter(n => n !== set.setNumber);
-                                                                          return { ...prev, [sub.id]: next };
-                                                                        });
-                                                                      }}
-                                                                      className="h-3.5 w-3.5 rounded border-[var(--border)] accent-mst-red cursor-pointer shrink-0"
-                                                                    />
-                                                                    <button
-                                                                      type="button"
-                                                                      onClick={async (e) => {
-                                                                        e.stopPropagation();
-                                                                        setActiveDropdownSubmoduleId(null);
-                                                                        await handleOpenAssessment(sub.id, sub.title, true, set.setNumber);
-                                                                      }}
-                                                                      className="flex-1 text-left truncate hover:underline"
-                                                                    >
-                                                                      Set {set.setNumber}
-                                                                    </button>
-                                                                  </div>
-                                                                  <span className="text-[10px] text-[var(--text-muted)] bg-[var(--border)]/40 px-1.5 py-0.5 rounded-full shrink-0">
-                                                                    {set.questionCount} Qs
-                                                                  </span>
-                                                                </div>
-                                                              );
-                                                            })}
+                                                            {sets.map((set) => (
+                                                              <button
+                                                                key={set.setNumber}
+                                                                onClick={async (e) => {
+                                                                  e.stopPropagation();
+                                                                  setActiveDropdownSubmoduleId(null);
+                                                                  await handleOpenAssessment(sub.id, sub.title, true, set.setNumber);
+                                                                }}
+                                                                className="w-full text-left px-3 py-2 hover:bg-[var(--border)]/30 font-semibold transition-colors text-[var(--text)] flex justify-between items-center"
+                                                              >
+                                                                <span>Set {set.setNumber}</span>
+                                                                <span className="text-[10px] text-[var(--text-muted)] bg-[var(--border)]/40 px-1.5 py-0.5 rounded-full">
+                                                                  {set.questionCount} Qs
+                                                                </span>
+                                                              </button>
+                                                            ))}
                                                           </div>
                                                         ) : (
                                                           <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)] font-medium">
                                                             No sets created yet
-                                                          </div>
-                                                        )}
-                                                        {(selectedSetsToDelete[sub.id] || []).length > 0 && (
-                                                          <div className="border-t border-[var(--border)]/60 bg-[var(--surface)] p-1">
-                                                            <button
-                                                              type="button"
-                                                              onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleDeleteSelectedSets(sub.id, sub.title);
-                                                              }}
-                                                              className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-mst-red/10 text-mst-red font-bold transition-colors flex items-center justify-between"
-                                                            >
-                                                              <span className="flex items-center gap-1.5">
-                                                                <Trash2 className="h-3.5 w-3.5" /> Delete Selected
-                                                              </span>
-                                                              <span className="text-[10px] bg-mst-red/15 px-1.5 py-0.5 rounded-full">
-                                                                {(selectedSetsToDelete[sub.id] || []).length}
-                                                              </span>
-                                                            </button>
                                                           </div>
                                                         )}
                                                         <div className="border-t border-[var(--border)]/60 bg-[var(--surface)] p-1">
