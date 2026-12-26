@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import type { Curriculum } from "@/lib/types";
 import { canAccessDashboard, roleLabel } from "@/lib/auth";
 import { computeStudentAnalytics } from "@/lib/student-analytics";
+import { RazorpayPayButton } from "@/components/payment/RazorpayPayButton";
 import {
   ResponsiveContainer,
   LineChart,
@@ -2443,6 +2444,28 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
                           ₹{totalPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
+                    </div>
+                    <div className="pt-2">
+                      <RazorpayPayButton
+                        amountInPaise={Math.round(totalPayable * 100)}
+                        description="Masterstroke Academy Course Enrollment"
+                        prefill={{
+                          name: user?.fullName || allocationForm.accountHolderName,
+                          email: user?.email,
+                          contact: user?.phone,
+                        }}
+                        onSuccess={() => {
+                          setPaymentProfile({
+                            isPaymentVerified: true,
+                            hasTransactionId: true,
+                          });
+                          setIsAllocationModalOpen(false);
+                          showToast("Payment verified successfully!", "success");
+                        }}
+                        onError={(msg) => {
+                          showToast(msg, "error");
+                        }}
+                      />
                     </div>
                   </div>
                 );

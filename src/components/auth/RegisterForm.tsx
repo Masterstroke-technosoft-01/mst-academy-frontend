@@ -27,6 +27,7 @@ import {
 } from "@/lib/otp";
 import { useAuth } from "@/components/AuthProvider";
 import { useCurrencyRate } from "@/hooks/useCurrencyRate";
+import { RazorpayPayButton } from "@/components/payment/RazorpayPayButton";
 import { convertINRtoUSD } from "@/lib/currency";
 import {
   AuthShell,
@@ -988,10 +989,29 @@ export function RegisterForm() {
           </div>
 
           <div className="space-y-3">
+            <RazorpayPayButton
+              amountInPaise={Math.round(total * 100)}
+              description={`Masterstroke Academy - ${selectedPlan.label}`}
+              label={`Pay ₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Now with Razorpay`}
+              prefill={{
+                name: fullName,
+                email,
+                contact: phone,
+              }}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mst-red to-red-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-mst-red/20 transition hover:shadow-mst-red/40 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+              onSuccess={() => {
+                showAllocationToast("Payment verified successfully!", "success");
+                finishRegistration("submitted");
+              }}
+              onError={(msg) => {
+                showAllocationToast(msg, "error");
+              }}
+            />
+
             <button
               type="button"
               onClick={() => finishRegistration()}
-              className="w-full rounded-xl bg-gradient-to-r from-mst-red to-red-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-mst-red/20 transition hover:shadow-mst-red/40 hover:brightness-110 active:scale-[0.99]"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] py-3.5 text-sm font-bold text-[var(--text)] transition hover:border-mst-red"
             >
               Login
             </button>
@@ -999,7 +1019,7 @@ export function RegisterForm() {
             <button
               type="button"
               onClick={() => finishRegistration()}
-              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] py-3.5 text-sm font-semibold text-[var(--text)] transition hover:border-mst-red"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] py-3.5 text-sm font-semibold text-[var(--text-muted)] transition hover:border-mst-red hover:text-[var(--text)]"
             >
               Skip for now
             </button>

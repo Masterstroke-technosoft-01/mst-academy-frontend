@@ -32,6 +32,7 @@ import {
 } from "@/lib/progress";
 import { useAuth } from "@/components/AuthProvider";
 import { setSession } from "@/lib/auth";
+import { RazorpayPayButton } from "@/components/payment/RazorpayPayButton";
 import {
   AlertCircle,
   Clock,
@@ -2343,6 +2344,27 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
                           ₹{totalPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
+                    </div>
+                    <div className="pt-2">
+                      <RazorpayPayButton
+                        amountInPaise={Math.round(totalPayable * 100)}
+                        description="Masterstroke Academy Course Enrollment"
+                        prefill={{
+                          name: userProfile?.fullName || user?.fullName || allocationForm.accountHolderName,
+                          email: userProfile?.email || user?.email,
+                          contact: userProfile?.phone || user?.phone,
+                        }}
+                        onSuccess={async () => {
+                          setIsPaymentVerified(true);
+                          setHasSubmittedPayment(true);
+                          setIsAllocationModalOpen(false);
+                          showPaymentToast("Payment verified successfully! Your curriculum is now unlocked.", "success");
+                          await checkPaymentStatus();
+                        }}
+                        onError={(msg) => {
+                          showPaymentToast(msg, "error");
+                        }}
+                      />
                     </div>
                   </div>
                 );
