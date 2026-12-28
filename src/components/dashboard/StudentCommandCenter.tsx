@@ -171,6 +171,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
   const [isSubmittingAllocation, setIsSubmittingAllocation] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [showRegPopup, setShowRegPopup] = useState(false);
+  const [showPostLoginPaymentPopup, setShowPostLoginPaymentPopup] = useState(false);
   const [copiedBankKey, setCopiedBankKey] = useState<string | null>(null);
 
   const handleCopyBank = (text: string, key: string) => {
@@ -709,13 +710,20 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && user) {
+      const shouldShowPayment = localStorage.getItem("showPostLoginPaymentPopup");
+      if (shouldShowPayment === "true") {
+        localStorage.removeItem("showPostLoginPaymentPopup");
+        localStorage.removeItem("justRegisteredCompleted");
+        setShowPostLoginPaymentPopup(true);
+        return;
+      }
       const isNewReg = localStorage.getItem("justRegisteredCompleted");
       if (isNewReg === "true") {
         setShowRegPopup(true);
       }
     }
-  }, []);
+  }, [user]);
 
   const handleCompleteProfileClick = () => {
     localStorage.removeItem("justRegisteredCompleted");
@@ -2754,6 +2762,272 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
           </div>
         </div>
       )}
+
+      {showPostLoginPaymentPopup && (() => {
+        const roleStr = (liveRole || user?.role || "").toLowerCase().replace(/[-_\s]/g, "");
+        let pricing = { name: "Student", base: 19999 };
+        if (roleStr === "courseonly" || roleStr === "ojt") {
+          pricing = { name: "OJT", base: 4999 };
+        } else if (roleStr === "workingprofessional" || roleStr === "web3enthusiast" || roleStr === "normal") {
+          pricing = { name: "Web3 Enthusiast", base: 24999 };
+        } else if (roleStr === "validator") {
+          pricing = { name: "Validator", base: 9999 };
+        }
+
+        const base = pricing.base;
+        const discountPercent = userDiscount || 0;
+        const discountAmount = (base * discountPercent) / 100;
+        const discountedAmount = base - discountAmount;
+        const gstAmount = discountedAmount * 0.18;
+        const totalPayable = discountedAmount + gstAmount;
+
+        return (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
+            <div className="w-full max-w-2xl rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-2xl relative">
+              <button
+                type="button"
+                onClick={() => setShowPostLoginPaymentPopup(false)}
+                className="absolute right-4 top-4 rounded-full p-1.5 text-[var(--text-muted)] hover:bg-[var(--border)]/50 transition"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+
+              <div className="flex items-start gap-3 mb-3.5 pr-8">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-mst-red text-white shadow-sm">
+                  <Award className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-[var(--text)] tracking-tight">
+                    Complete Payment
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Optional - activate your plan now, or do it later from your dashboard.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-3.5 rounded-xl bg-green-500/10 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-green-700 dark:text-green-400">
+                Account created! Complete your payment below to activate {pricing.name}, or skip and pay later.
+              </div>
+
+              <div className="space-y-3">
+                {/* Bank Details Card */}
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm text-left">
+                  <div className="flex items-center gap-3 mb-3.5">
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border shadow-sm"
+                      style={{ backgroundColor: '#eaf2ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}
+                    >
+                      <Landmark className="h-5 w-5" strokeWidth={2.3} />
+                    </div>
+                    <div>
+                      <h4 className="text-sm sm:text-base font-extrabold text-[var(--text)] tracking-tight">
+                        Bank Details
+                      </h4>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Transfer the amount to the below account details
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pt-1">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
+                        <User className="h-3.5 w-3.5 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          ACCOUNT NAME
+                        </span>
+                      </div>
+                      <p className="font-extrabold text-[var(--text)] text-xs sm:text-sm tracking-wide">
+                        SMART ANGELOS FOUNDATION
+                      </p>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
+                        <CreditCard className="h-3.5 w-3.5 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          ACCOUNT NUMBER
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm whitespace-nowrap">
+                          50200127643591
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyBank("50200127643591", "acc")}
+                          className="inline-flex items-center justify-center shrink-0 text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
+                          title="Copy Account Number"
+                        >
+                          {copiedBankKey === "acc" ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
+                        <QrCode className="h-3.5 w-3.5 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          IFSC CODE
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-mono font-extrabold text-[var(--text)] text-xs sm:text-sm whitespace-nowrap">
+                          HDFC0010222
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyBank("HDFC0010222", "ifsc")}
+                          className="inline-flex items-center justify-center shrink-0 text-gray-400 hover:text-[var(--text)] transition p-0.5 cursor-pointer"
+                          title="Copy IFSC Code"
+                        >
+                          {copiedBankKey === "ifsc" ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 mb-1">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          BANK & BRANCH
+                        </span>
+                      </div>
+                      <p className="font-extrabold text-[var(--text)] text-xs sm:text-sm leading-snug">
+                        Kiwale, Dist. Pune, Maharashtra 412101
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Plan Summary Card */}
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm text-left">
+                  <div className="flex items-center gap-3 mb-2.5">
+                    <div
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border shadow-sm"
+                      style={{ backgroundColor: '#e6fbf7', color: '#0d9488', borderColor: '#99f6e4' }}
+                    >
+                      <FileText className="h-5 w-5" strokeWidth={2.3} />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-extrabold text-[var(--text)] tracking-tight">
+                        Plan Summary
+                      </h4>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Details of the selected program
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-0.5">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4 md:gap-5">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-0.5">
+                          PLAN
+                        </span>
+                        <span className="font-black text-xs sm:text-sm text-mst-red uppercase whitespace-nowrap">
+                          {pricing.name}
+                        </span>
+                      </div>
+
+                      <div className="h-7 w-px bg-[var(--border)] shrink-0" />
+
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-0.5">
+                          ROLE AMOUNT
+                        </span>
+                        <span className="font-extrabold text-xs sm:text-sm text-[var(--text)] whitespace-nowrap">
+                          ₹{base.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      {discountPercent > 0 && (
+                        <>
+                          <div className="h-7 w-px bg-[var(--border)] shrink-0" />
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block mb-0.5 whitespace-nowrap">
+                              DISCOUNT ({discountPercent}%)
+                            </span>
+                            <span className="font-extrabold text-xs sm:text-sm text-emerald-600 whitespace-nowrap">
+                              -₹{discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        </>
+                      )}
+
+                      <div className="h-7 w-px bg-[var(--border)] shrink-0" />
+
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-0.5 whitespace-nowrap">
+                          GST (18%)
+                        </span>
+                        <span className="font-extrabold text-xs sm:text-sm text-[var(--text)] whitespace-nowrap">
+                          +₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className="w-full sm:w-auto shrink-0 rounded-xl border px-3.5 py-1.5 text-left sm:text-right"
+                      style={{ backgroundColor: '#fff1f2', borderColor: '#fecdd3' }}
+                    >
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-rose-500 block">
+                        TOTAL AMOUNT
+                      </span>
+                      <span className="text-base sm:text-lg font-black text-mst-red tracking-tight block whitespace-nowrap">
+                        ₹{totalPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 pt-0.5">
+                  <RazorpayPayButton
+                    amountInPaise={Math.round(totalPayable * 100)}
+                    description={`Masterstroke Academy - ${pricing.name}`}
+                    label={`Pay ₹${totalPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Now with Razorpay`}
+                    prefill={{
+                      name: user?.fullName,
+                      email: user?.email,
+                      contact: user?.phone,
+                    }}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mst-red to-red-600 py-3 text-sm font-bold text-white shadow-lg shadow-mst-red/20 transition hover:shadow-mst-red/40 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                    onSuccess={() => {
+                      setPaymentProfile({
+                        isPaymentVerified: true,
+                        hasTransactionId: true,
+                      });
+                      setShowPostLoginPaymentPopup(false);
+                      showToast("Payment verified successfully!", "success");
+                    }}
+                    onError={(msg) => {
+                      showToast(msg, "error");
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPostLoginPaymentPopup(false)}
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] py-2.5 text-sm font-semibold text-[var(--text-muted)] transition hover:border-mst-red hover:text-[var(--text)]"
+                  >
+                    Skip for now
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {showRegPopup && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">

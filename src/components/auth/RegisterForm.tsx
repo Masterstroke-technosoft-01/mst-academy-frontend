@@ -549,8 +549,11 @@ export function RegisterForm() {
       setDiscountPercentage(result.user.discountPercentage);
     }
 
-    // Account is created; move to the optional payment step
-    setStep("payment");
+    // Account is created; redirect to login and show the optional payment popup after login
+    if (typeof window !== "undefined") {
+      localStorage.setItem("showPostLoginPaymentPopup", "true");
+    }
+    finishRegistration();
   }
 
   // Sends the user to /login once registration (and optionally payment) is done.
@@ -1000,11 +1003,11 @@ export function RegisterForm() {
               }}
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mst-red to-red-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-mst-red/20 transition hover:shadow-mst-red/40 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
               onSuccess={() => {
-                showAllocationToast("Payment verified successfully!", "success");
+                showToast("Payment verified successfully!", "success");
                 finishRegistration("submitted");
               }}
               onError={(msg) => {
-                showAllocationToast(msg, "error");
+                showToast(msg, "error");
               }}
             />
 
