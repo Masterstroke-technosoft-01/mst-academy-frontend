@@ -180,11 +180,40 @@ function setSessionCookie(active: boolean) {
 
 export function setSession(user: AuthUser | null) {
   if (user) {
-    const { password: _pw, ...safe } = user as AuthUser & { _id?: string; name?: string };
+    const raw = user as AuthUser & { _id?: string; name?: string; paymentVerified?: boolean };
     const normalized: AuthUser = {
-      ...safe,
-      id: safe.id || safe._id || "",
-      fullName: safe.fullName || safe.name || safe.email || "Learner",
+      id: raw.id || raw._id || "",
+      email: raw.email || "",
+      fullName: raw.fullName || raw.name || raw.email || "Learner",
+      role: raw.role,
+      backendRole: raw.backendRole,
+      phone: raw.phone,
+      college: raw.college,
+      collegeOther: raw.collegeOther,
+      blockchainLevel: raw.blockchainLevel,
+      linkedin: raw.linkedin,
+      github: raw.github,
+      walletAddress: raw.walletAddress,
+      portfolio: raw.portfolio,
+      profilePhoto: raw.profilePhoto,
+      profileImage: raw.profileImage,
+      profileImageUrl: raw.profileImageUrl,
+      registeredAt: raw.registeredAt,
+      isActive: raw.isActive,
+      isStudentVerified: raw.isStudentVerified,
+      studentVerificationStatus: raw.studentVerificationStatus,
+      studentRejectionNote: raw.studentRejectionNote,
+      createdAt: raw.createdAt,
+      updatedAt: raw.updatedAt,
+      cvFile: raw.cvFile,
+      cvFileName: raw.cvFileName,
+      resume: raw.resume,
+      resumeUrl: raw.resumeUrl,
+      transactionId: raw.transactionId,
+      referralPercentage: raw.referralPercentage,
+      courseDiscounts: raw.courseDiscounts,
+      isPaymentVerified: raw.isPaymentVerified ?? raw.paymentVerified,
+      discountPercentage: raw.discountPercentage,
     };
     localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
     setSessionCookie(true);

@@ -66,33 +66,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const current = getSession();
-    setUser(current);
-    setReady(true);
-
-    if (!current) {
-      const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
-      const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-
-      fetch(`${baseURL}/api/me`, {
-        method: "GET",
-        credentials: "include",
-        headers,
-      })
-        .then(async (res) => {
-          if (!res.ok) return null;
-          const data = await res.json().catch(() => null);
-          return data?.user || null;
-        })
-        .then((apiUser) => {
-          if (apiUser) {
-            setSession(apiUser);
-            setUser(getSession());
-          }
-        })
-        .catch(() => {});
+    if (current) {
+      setUser(current);
+      setReady(true);
+      return;
     }
+
+    let cancelled = false;
+    const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    fetch(`${baseURL}/api/me`, {
+      method: "GET",
+      credentials: "include",
+      headers,
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        return data?.user || null;
+      })
+      .then((apiUser) => {
+        if (!cancelled && apiUser) {
+          setSession(apiUser);
+          setUser(getSession());
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setReady(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const logout = useCallback(() => {
