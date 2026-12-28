@@ -42,6 +42,8 @@ export default function ComposeEmailPage() {
     setRecipientMode,
     setTestEmails,
     setCsvEmails,
+    setCsvFields,
+    setUseNames,
     resetForm,
   } = useBulkEmailStore();
 
@@ -135,6 +137,7 @@ export default function ComposeEmailPage() {
     const formData = new FormData();
     formData.append("subject", form.subject);
     formData.append("body", sanitizeHtml(form.body, sanitizeOptions));
+    formData.append("useNames", String(form.useNames));
 
     return formData;
   };
@@ -182,29 +185,94 @@ export default function ComposeEmailPage() {
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const text = event.target?.result as string;
-      const parsedEmails = text
-        .split(/[\n,\r]+/)
-        .map((email) => email.trim())
-        .filter((email) => email.length > 0);
-
+      const text = (event.target?.result as string) || "";
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      const validEmails: string[] = [];
+      const seen = new Set<string>();
+      const validRecipients: { email: string; name?: string; vars?: Record<string, string> }[] = [];
+      let detectedFields: string[] = [];
       let invalidCount = 0;
 
-      parsedEmails.forEach((email) => {
-        if (emailRegex.test(email)) {
-          validEmails.push(email);
-        } else {
-          invalidCount++;
+      if (form.useNames) {
+        const lines = text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
+
+        if (lines.length === 0) {
+          setCsvEmails([]);
+          setCsvFields([]);
+          setCsvErrors("CSV file is empty");
+          return;
         }
-      });
 
-      const uniqueEmails = Array.from(new Set(validEmails));
+        const parseCsvRow = (row: string) =>
+          row.split(",").map((cell) => cell.replace(/^"|"$/g, "").trim());
 
-      setCsvEmails(uniqueEmails);
+        const headers = parseCsvRow(lines[0]);
+        const emailColIndex = headers.findIndex((h) => {
+          const lower = h.toLowerCase();
+          return lower === "email" || lower === "email address" || lower === "e-mail";
+        });
+
+        if (emailColIndex === -1) {
+          setCsvEmails([]);
+          setCsvFields([]);
+          setCsvErrors("CSV header must include an 'email' column (e.g. email,name,designation,phone)");
+          return;
+        }
+
+        detectedFields = headers.filter((h, idx) => idx !== emailColIndex && h.length > 0);
+
+        lines.slice(1).forEach((line) => {
+          const cells = parseCsvRow(line);
+          const rawEmail = cells[emailColIndex] || "";
+
+          if (emailRegex.test(rawEmail)) {
+            const key = rawEmail.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              const vars: Record<string, string> = {};
+              headers.forEach((header, idx) => {
+                if (idx !== emailColIndex && header) {
+                  vars[header.toLowerCase()] = cells[idx] || "";
+                }
+              });
+              validRecipients.push({
+                email: rawEmail,
+                name: vars.name || undefined,
+                vars,
+              });
+            }
+          } else {
+            invalidCount++;
+          }
+        });
+      } else {
+        const parsedEmails = text
+          .split(/[\n,\r]+/)
+          .map((email) => email.replace(/^"|"$/g, "").trim())
+          .filter((email) => email.length > 0);
+
+        parsedEmails.forEach((email, index) => {
+          if (index === 0 && email.toLowerCase() === "email") {
+            return;
+          }
+          if (emailRegex.test(email)) {
+            const key = email.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              validRecipients.push({ email });
+            }
+          } else {
+            invalidCount++;
+          }
+        });
+      }
+
+      setCsvFields(detectedFields);
+      setCsvEmails(validRecipients);
       if (invalidCount > 0) {
-        setCsvErrors(`${invalidCount} invalid email(s) were skipped`);
+        setCsvErrors(`${invalidCount} invalid row(s) were skipped`);
       } else {
         setCsvErrors(null);
       }
@@ -215,6 +283,7 @@ export default function ComposeEmailPage() {
 
   const handleRemoveCsv = () => {
     setCsvEmails([]);
+    setCsvFields([]);
     setCsvErrors(null);
     setCsvFileName(null);
   };
@@ -256,6 +325,35 @@ export default function ComposeEmailPage() {
   };
 
   if (!mounted) return null;
+
+  const previewRecipientEmail =
+    (form.recipientMode === "csv" && form.csvEmails[0]?.email) || "recipient@example.com";
+
+  const previewVars: Record<string, string> =
+    form.recipientMode === "csv" && form.csvEmails[0]?.vars
+      ? form.csvEmails[0].vars
+      : {
+          name: "John Doe",
+          phone: "+91 98765 43210",
+          role: "STUDENT",
+          designation: "Blockchain Developer",
+        };
+
+  const applyPreviewVars = (text: string): string => {
+    if (!form.useNames) return text;
+    return text.replace(
+      /\{\{\s*([a-zA-Z0-9_ -]+?)\s*\}\}|\{\s*([a-zA-Z0-9_ -]+?)\s*\}/g,
+      (_match, g1?: string, g2?: string) => {
+        const key = (g1 || g2 || "").trim().toLowerCase();
+        return previewVars[key]?.trim() || (key === "name" ? "there" : "");
+      },
+    );
+  };
+
+  const insertableFields =
+    form.recipientMode === "csv" && form.csvFields.length > 0
+      ? form.csvFields
+      : ["name", "phone", "role"];
 
   return (
     <DashboardShell role="admin" title="Compose Bulk Email">
@@ -334,7 +432,12 @@ export default function ComposeEmailPage() {
 
         {form.recipientMode === "csv" && (
           <div>
-            <label style={{ display: "block", marginBottom: "8px", fontWeight: "bold" }}>Upload CSV File</label>
+            <label style={{ display: "block", marginBottom: "4px", fontWeight: "bold" }}>Upload CSV File</label>
+            <div style={{ marginBottom: "8px", fontSize: "12px", color: "#6b7280" }}>
+              {form.useNames
+                ? "CSV format: Include an 'email' column plus any personal fields (e.g. email,name,designation,phone)"
+                : "CSV format: One email address per row"}
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
               <label style={{
                 padding: "4px 12px",
@@ -437,8 +540,87 @@ export default function ComposeEmailPage() {
         </div>
 
         <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-            <label style={{ fontWeight: "bold" }}>Body</label>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px", marginBottom: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+              <label style={{ fontWeight: "bold" }}>Body</label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.useNames}
+                onClick={() => {
+                  setUseNames(!form.useNames);
+                  if (form.csvEmails.length > 0 || csvFileName) {
+                    setCsvEmails([]);
+                    setCsvFields([]);
+                    setCsvErrors(null);
+                    setCsvFileName(null);
+                  }
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  padding: "4px 10px 4px 6px",
+                  borderRadius: "9999px",
+                  border: form.useNames ? "1px solid #3b82f6" : "1px solid #d1d5db",
+                  backgroundColor: form.useNames ? "#eff6ff" : "#f9fafb",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                  color: form.useNames ? "#1d4ed8" : "#374151",
+                  fontWeight: 500,
+                }}
+              >
+                <span
+                  style={{
+                    width: "30px",
+                    height: "18px",
+                    borderRadius: "9999px",
+                    backgroundColor: form.useNames ? "#3b82f6" : "#d1d5db",
+                    position: "relative",
+                    transition: "background-color 0.15s ease",
+                    display: "inline-block",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "14px",
+                      height: "14px",
+                      borderRadius: "9999px",
+                      backgroundColor: "white",
+                      position: "absolute",
+                      top: "2px",
+                      left: form.useNames ? "14px" : "2px",
+                      transition: "left 0.15s ease",
+                      boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
+                    }}
+                  />
+                </span>
+                Personalize with recipient details
+              </button>
+              {form.useNames &&
+                insertableFields.map((field) => {
+                  const label = field.charAt(0).toUpperCase() + field.slice(1);
+                  return (
+                    <button
+                      key={field}
+                      type="button"
+                      onClick={() => editorRef.current?.insertTextAtCursor(`{{${field}}}`)}
+                      style={{
+                        padding: "4px 12px",
+                        backgroundColor: "#eef2ff",
+                        color: "#3730a3",
+                        border: "1px solid #c7d2fe",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      + Insert {label}
+                    </button>
+                  );
+                })}
+            </div>
             <label style={{
               padding: "4px 12px",
               backgroundColor: "#f3f4f6",
@@ -499,9 +681,11 @@ export default function ComposeEmailPage() {
             {/* Email client header */}
             <div style={{ padding: "12px 16px", borderBottom: "1px solid #e5e7eb", backgroundColor: "#f9fafb" }}>
               <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "4px" }}>From: MasterStroke Academy &lt;noreply@masterstroke.academy&gt;</div>
-              <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "8px" }}>To: recipient@example.com</div>
+              <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "8px" }}>To: {previewRecipientEmail}</div>
               {form.subject && (
-                <div style={{ fontSize: "16px", fontWeight: "bold", color: "#111827" }}>{form.subject}</div>
+                <div style={{ fontSize: "16px", fontWeight: "bold", color: "#111827" }}>
+                  {applyPreviewVars(form.subject)}
+                </div>
               )}
             </div>
 
@@ -554,7 +738,11 @@ export default function ComposeEmailPage() {
                 }
               `}} />
               {form.body ? (
-                <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(form.body, sanitizeOptions) }} />
+                <div
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeHtml(applyPreviewVars(form.body), sanitizeOptions),
+                  }}
+                />
               ) : (
                 <p style={{ color: "#9ca3af", fontStyle: "italic" }}>Email body will appear here</p>
               )}
