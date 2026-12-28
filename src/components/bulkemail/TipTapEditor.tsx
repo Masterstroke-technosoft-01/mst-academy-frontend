@@ -18,6 +18,7 @@ import ResizableImage from "./resizable-image";
 
 export interface TipTapEditorHandle {
   insertImageAtCursor: (src: string, alt?: string, width?: string) => void;
+  insertTextAtCursor: (text: string) => void;
 }
 
 interface TipTapEditorProps {
@@ -66,11 +67,15 @@ const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
       },
     });
 
-    // Expose insertImageAtCursor to parent via ref
+    // Expose editor helpers to parent via ref
     useImperativeHandle(ref, () => ({
       insertImageAtCursor: (src: string, alt?: string, width?: string) => {
         if (!editor) return;
         editor.chain().focus().setResizableImage({ src, alt: alt || "", width: width || "100%" }).run();
+      },
+      insertTextAtCursor: (text: string) => {
+        if (!editor) return;
+        editor.chain().focus().insertContent(text).run();
       },
     }), [editor]);
 

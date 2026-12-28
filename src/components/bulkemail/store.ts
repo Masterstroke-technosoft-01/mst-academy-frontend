@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { EmailFormState } from "./types";
+import type { CsvRecipient, EmailFormState } from "./types";
 
 type BulkEmailStore = {
   form: EmailFormState;
@@ -9,7 +9,9 @@ type BulkEmailStore = {
   setBody: (body: string) => void;
   setRecipientMode: (mode: 'test' | 'all' | 'csv') => void;
   setTestEmails: (emails: string[]) => void;
-  setCsvEmails: (emails: string[]) => void;
+  setCsvEmails: (emails: CsvRecipient[]) => void;
+  setCsvFields: (fields: string[]) => void;
+  setUseNames: (useNames: boolean) => void;
   resetForm: () => void;
 };
 
@@ -19,6 +21,8 @@ const initialState: EmailFormState = {
   recipientMode: 'test',
   testEmails: [],
   csvEmails: [],
+  csvFields: [],
+  useNames: false,
 };
 
 export const useBulkEmailStore = create<BulkEmailStore>()((set) => ({
@@ -28,5 +32,7 @@ export const useBulkEmailStore = create<BulkEmailStore>()((set) => ({
   setRecipientMode: (mode) => set((state) => ({ form: { ...state.form, recipientMode: mode } })),
   setTestEmails: (emails) => set((state) => ({ form: { ...state.form, testEmails: emails } })),
   setCsvEmails: (emails) => set((state) => ({ form: { ...state.form, csvEmails: emails } })),
+  setCsvFields: (fields) => set((state) => ({ form: { ...state.form, csvFields: fields } })),
+  setUseNames: (useNames) => set((state) => ({ form: { ...state.form, useNames } })),
   resetForm: () => set({ form: initialState }),
 }));

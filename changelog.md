@@ -1,3 +1,11 @@
+## Date : "28-12-2026"
+### Version : "0.5.0"
+
+Changes: "Added bulk email personalization toggle with dynamic CSV header fields ({{name}}, {{designation}}, {{phone}}, etc.), insertable field chips, and live recipient preview"
+
+
+
+
 ## Date : "27-11-2026"
 ### Version : "0.4.0"
 
