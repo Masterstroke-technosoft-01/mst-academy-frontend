@@ -30,9 +30,10 @@ const SEED: Omit<LeaderboardEntry, "isYou">[] = [
   { id: "s8", name: "Ananya G.", score: 72, modulesDone: 10, totalModules: 21, streak: 4, coins: 200 },
 ];
 
-function shortName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length <= 1) return parts[0] ?? "Learner";
+function shortName(fullName?: string): string {
+  const parts = (fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Learner";
+  if (parts.length === 1) return parts[0];
   return `${parts[0]} ${parts[1][0]}.`;
 }
 
@@ -58,7 +59,7 @@ export function getCurrentUserEntry(): LeaderboardEntry | null {
 
   return {
     id: user.id,
-    name: shortName(user.fullName),
+    name: shortName(user.fullName || (user as { name?: string }).name || user.email),
     score,
     modulesDone: done,
     totalModules: modules.length,
