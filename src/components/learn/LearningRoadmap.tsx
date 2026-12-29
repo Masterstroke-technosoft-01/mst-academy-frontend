@@ -33,6 +33,7 @@ import {
 import { useAuth } from "@/components/AuthProvider";
 import { setSession } from "@/lib/auth";
 import { RazorpayPayButton } from "@/components/payment/RazorpayPayButton";
+import { PaymentSuccessModal, type PaymentSuccessData } from "@/components/payment/PaymentSuccessModal";
 import {
   AlertCircle,
   Clock,
@@ -708,6 +709,7 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
 
   // Payment proof submission (same form + API as the dashboard's "Request Course Allocation").
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
+  const [paymentSuccessData, setPaymentSuccessData] = useState<PaymentSuccessData | null>(null);
   const [allocationForm, setAllocationForm] = useState({
     accountHolderName: "",
     category: "",
@@ -2354,11 +2356,15 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
                           email: userProfile?.email || user?.email,
                           contact: userProfile?.phone || user?.phone,
                         }}
-                        onSuccess={async () => {
+                        onSuccess={async (verifyResult) => {
                           setIsPaymentVerified(true);
                           setHasSubmittedPayment(true);
                           setIsAllocationModalOpen(false);
-                          showPaymentToast("Payment verified successfully! Your curriculum is now unlocked.", "success");
+                          if (verifyResult?.success && verifyResult?.verified && verifyResult?.message) {
+                            setPaymentSuccessData(verifyResult);
+                          } else {
+                            showPaymentToast("Payment verified successfully! Your curriculum is now unlocked.", "success");
+                          }
                           await checkPaymentStatus();
                         }}
                         onError={(msg) => {
@@ -2669,6 +2675,11 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
           </div>
         </div>
       )}
+
+      <PaymentSuccessModal
+        data={paymentSuccessData}
+        onClose={() => setPaymentSuccessData(null)}
+      />
 
       {paymentToast && (
         <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 rounded-2xl border p-4 shadow-2xl backdrop-blur-md transition-all duration-300 ${paymentToast.type === "success"

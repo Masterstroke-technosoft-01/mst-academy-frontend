@@ -9,6 +9,7 @@ import type { Curriculum } from "@/lib/types";
 import { canAccessDashboard, roleLabel } from "@/lib/auth";
 import { computeStudentAnalytics } from "@/lib/student-analytics";
 import { RazorpayPayButton } from "@/components/payment/RazorpayPayButton";
+import { PaymentSuccessModal, type PaymentSuccessData } from "@/components/payment/PaymentSuccessModal";
 import {
   ResponsiveContainer,
   LineChart,
@@ -172,6 +173,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [showRegPopup, setShowRegPopup] = useState(false);
   const [showPostLoginPaymentPopup, setShowPostLoginPaymentPopup] = useState(false);
+  const [paymentSuccessData, setPaymentSuccessData] = useState<PaymentSuccessData | null>(null);
   const [copiedBankKey, setCopiedBankKey] = useState<string | null>(null);
 
   const handleCopyBank = (text: string, key: string) => {
@@ -2462,13 +2464,17 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
                           email: user?.email,
                           contact: user?.phone,
                         }}
-                        onSuccess={() => {
+                        onSuccess={(verifyResult) => {
                           setPaymentProfile({
                             isPaymentVerified: true,
                             hasTransactionId: true,
                           });
                           setIsAllocationModalOpen(false);
-                          showToast("Payment verified successfully!", "success");
+                          if (verifyResult?.success && verifyResult?.verified && verifyResult?.message) {
+                            setPaymentSuccessData(verifyResult);
+                          } else {
+                            showToast("Payment verified successfully!", "success");
+                          }
                         }}
                         onError={(msg) => {
                           showToast(msg, "error");
@@ -3002,13 +3008,17 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
                       contact: user?.phone,
                     }}
                     className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mst-red to-red-600 py-3 text-sm font-bold text-white shadow-lg shadow-mst-red/20 transition hover:shadow-mst-red/40 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                    onSuccess={() => {
+                    onSuccess={(verifyResult) => {
                       setPaymentProfile({
                         isPaymentVerified: true,
                         hasTransactionId: true,
                       });
                       setShowPostLoginPaymentPopup(false);
-                      showToast("Payment verified successfully!", "success");
+                      if (verifyResult?.success && verifyResult?.verified && verifyResult?.message) {
+                        setPaymentSuccessData(verifyResult);
+                      } else {
+                        showToast("Payment verified successfully!", "success");
+                      }
                     }}
                     onError={(msg) => {
                       showToast(msg, "error");
@@ -3028,6 +3038,11 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
           </div>
         );
       })()}
+
+      <PaymentSuccessModal
+        data={paymentSuccessData}
+        onClose={() => setPaymentSuccessData(null)}
+      />
 
       {showRegPopup && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
