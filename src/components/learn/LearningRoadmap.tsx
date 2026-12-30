@@ -1090,6 +1090,13 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
         return subObj;
       });
 
+      const moduleVideoOverrides: Record<number, string> = {
+        1: "https://drive.google.com/file/d/1jM04nGfp2SE-v7qm65CBU3x6gOKxOxga/view",
+        2: "https://drive.google.com/file/d/1t2FornDwKN40HO0MYxXODuzFIT8hOmw4/view",
+        3: "https://drive.google.com/file/d/1YYAWyRC7B9Fycd1jTjSDzVCZgoehsaxe/view",
+        4: "https://drive.google.com/file/d/1n1XEQH-Xq9rvASlrll3PGh_h6gwQSt0l/view",
+      };
+
       return {
         id: moduleId,
         slug: m.slug || String(moduleId),
@@ -1098,7 +1105,7 @@ export function LearningRoadmap({ curriculum: initialCurriculum }: { curriculum:
         description: m.description || "",
         submodules,
         index: m.index,
-        videoUrl: m.videoUrl || staticMod?.videoUrl || undefined,
+        videoUrl: moduleVideoOverrides[Number(m.index)] || m.videoUrl || staticMod?.videoUrl || undefined,
       };
     });
 
