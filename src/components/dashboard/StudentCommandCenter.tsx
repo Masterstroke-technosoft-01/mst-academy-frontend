@@ -2330,41 +2330,43 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
             </div>
 
             <div className="mb-4 space-y-3.5 shrink-0 text-left">
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-[var(--text)]">
-                  Have a referral code?(Optional)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={referralCodeInput}
-                    onChange={(e) => {
-                      setReferralCodeInput(e.target.value);
-                      if (appliedReferralCode) {
-                        setAppliedReferralCode(null);
-                        setUserDiscount(baseUserDiscount);
-                        setAllocationForm((prev) => ({ ...prev, amountPaid: "" }));
-                      }
-                      if (referralFeedback) setReferralFeedback(null);
-                    }}
-                    className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-xs text-[var(--text)] focus:border-mst-red focus:outline-none transition-all"
-                    placeholder="Enter referral code (e.g. mst-xxxxxx)"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyReferralCode}
-                    disabled={!referralCodeInput.trim() || applyingReferral}
-                    className="rounded-lg bg-mst-red px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
-                  >
-                    {applyingReferral ? "Applying..." : "Apply"}
-                  </button>
+              {baseUserDiscount <= 0 && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[var(--text)]">
+                    Have a referral code?(Optional)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={referralCodeInput}
+                      onChange={(e) => {
+                        setReferralCodeInput(e.target.value);
+                        if (appliedReferralCode) {
+                          setAppliedReferralCode(null);
+                          setUserDiscount(baseUserDiscount);
+                          setAllocationForm((prev) => ({ ...prev, amountPaid: "" }));
+                        }
+                        if (referralFeedback) setReferralFeedback(null);
+                      }}
+                      className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-xs text-[var(--text)] focus:border-mst-red focus:outline-none transition-all"
+                      placeholder="Enter referral code (e.g. mst-xxxxxx)"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyReferralCode}
+                      disabled={!referralCodeInput.trim() || applyingReferral}
+                      className="rounded-lg bg-mst-red px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                    >
+                      {applyingReferral ? "Applying..." : "Apply"}
+                    </button>
+                  </div>
+                  {referralFeedback && (
+                    <p className={`mt-1 text-[10px] font-semibold ${referralFeedback.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
+                      {referralFeedback.message}
+                    </p>
+                  )}
                 </div>
-                {referralFeedback && (
-                  <p className={`mt-1 text-[10px] font-semibold ${referralFeedback.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
-                    {referralFeedback.message}
-                  </p>
-                )}
-              </div>
+              )}
 
               {/* Bank Details Card */}
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-sm text-left">
