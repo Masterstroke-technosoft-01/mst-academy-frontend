@@ -146,7 +146,9 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
   const [mounted, setMounted] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [userDiscount, setUserDiscount] = useState<number>(0);
+  const [baseUserDiscount, setBaseUserDiscount] = useState<number>(0);
   const [referralCodeInput, setReferralCodeInput] = useState("");
+  const [appliedReferralCode, setAppliedReferralCode] = useState<string | null>(null);
   const [applyingReferral, setApplyingReferral] = useState(false);
   const [referralFeedback, setReferralFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -394,8 +396,8 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
         if (allocationForm.additionalNotes.trim()) {
           formData.append("additionalNotes", allocationForm.additionalNotes.trim());
         }
-        if (referralCodeInput.trim()) {
-          formData.append("referralCode", referralCodeInput.trim());
+        if (appliedReferralCode) {
+          formData.append("referralCode", appliedReferralCode);
         }
         if (paymentScreenshotFile) {
           formData.append("paymentScreenshot", paymentScreenshotFile);
@@ -423,7 +425,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
           state: allocationForm.state,
           pincode: allocationForm.pincode,
           country: allocationForm.country,
-          referralCode: referralCodeInput.trim() || undefined,
+          referralCode: appliedReferralCode || undefined,
         };
 
         res = await fetch(`${baseURL}/api/node-purchase`, {
@@ -562,7 +564,15 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
         return;
       }
       const newDiscount = typeof data?.discountPercentage === "number" ? data.discountPercentage : 0;
+      if (newDiscount <= 0) {
+        setReferralFeedback({
+          type: "error",
+          message: data?.message || "No discount available for this referral code.",
+        });
+        return;
+      }
       setUserDiscount(newDiscount);
+      setAppliedReferralCode(code);
       const { totalPayable } = getAllocationPricing(newDiscount);
       setAllocationForm((prev) => ({
         ...prev,
@@ -573,11 +583,10 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
         delete next.amountPaid;
         return next;
       });
-      setReferralFeedback(
-        newDiscount > 0
-          ? { type: "success", message: `Referral applied! ${newDiscount}% discount unlocked.` }
-          : { type: "error", message: data?.message || "No discount available for this referral code." }
-      );
+      setReferralFeedback({
+        type: "success",
+        message: `Referral applied! ${newDiscount}% discount unlocked.`,
+      });
     } catch (err: any) {
       setReferralFeedback({
         type: "error",
@@ -626,6 +635,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
       setPaymentScreenshotFile(null);
     } else {
       setReferralFeedback(null);
+      setAppliedReferralCode(null);
       setAllocationForm((prev) => ({
         ...prev,
         accountHolderName: prev.accountHolderName || user.fullName,
@@ -924,6 +934,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
           const data = await res.json();
           if (typeof data.discountPercentage === "number") {
             setUserDiscount(data.discountPercentage);
+            setBaseUserDiscount(data.discountPercentage);
           }
         }
       } catch (error) {
@@ -2329,6 +2340,11 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
                     value={referralCodeInput}
                     onChange={(e) => {
                       setReferralCodeInput(e.target.value);
+                      if (appliedReferralCode) {
+                        setAppliedReferralCode(null);
+                        setUserDiscount(baseUserDiscount);
+                        setAllocationForm((prev) => ({ ...prev, amountPaid: "" }));
+                      }
                       if (referralFeedback) setReferralFeedback(null);
                     }}
                     className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-xs text-[var(--text)] focus:border-mst-red focus:outline-none transition-all"
