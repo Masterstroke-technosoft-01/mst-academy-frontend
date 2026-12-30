@@ -58,16 +58,36 @@ export function ModuleVideoModal({ open, onClose, videoUrl, title }: ModuleVideo
                 <X size={18} />
               </button>
             </div>
-            <video
-              key={videoUrl}
-              src={videoUrl}
-              controls
-              autoPlay
-              playsInline
-              className="aspect-video w-full bg-black"
-            >
-              Your browser does not support the video tag.
-            </video>
+            {(() => {
+              const driveMatch = videoUrl.match(/drive\.google\.com\/file\/d\/([^/]+)/);
+              if (driveMatch) {
+                const embedUrl = `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+                return (
+                  <div className="relative aspect-video w-full overflow-hidden bg-black">
+                    <iframe
+                      key={embedUrl}
+                      src={embedUrl}
+                      title={title}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      className="-mt-14 h-[calc(100%+56px)] w-full border-0 bg-black"
+                    />
+                  </div>
+                );
+              }
+              return (
+                <video
+                  key={videoUrl}
+                  src={videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="aspect-video w-full bg-black"
+                >
+                  Your browser does not support the video tag.
+                </video>
+              );
+            })()}
           </motion.div>
         </motion.div>
       )}

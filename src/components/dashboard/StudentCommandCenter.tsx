@@ -146,6 +146,9 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
   const [mounted, setMounted] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [userDiscount, setUserDiscount] = useState<number>(0);
+  const [referralCodeInput, setReferralCodeInput] = useState("");
+  const [applyingReferral, setApplyingReferral] = useState(false);
+  const [referralFeedback, setReferralFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
   const [allocationForm, setAllocationForm] = useState({
@@ -391,6 +394,9 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
         if (allocationForm.additionalNotes.trim()) {
           formData.append("additionalNotes", allocationForm.additionalNotes.trim());
         }
+        if (referralCodeInput.trim()) {
+          formData.append("referralCode", referralCodeInput.trim());
+        }
         if (paymentScreenshotFile) {
           formData.append("paymentScreenshot", paymentScreenshotFile);
         }
@@ -417,6 +423,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
           state: allocationForm.state,
           pincode: allocationForm.pincode,
           country: allocationForm.country,
+          referralCode: referralCodeInput.trim() || undefined,
         };
 
         res = await fetch(`${baseURL}/api/node-purchase`, {
@@ -512,6 +519,75 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
     }
   };
 
+  const getAllocationPricing = (discountPct = userDiscount || 0) => {
+    const roleStr = (liveRole || user?.role || "").toLowerCase().replace(/[-_\s]/g, "");
+    let pricing = { name: "Student", base: 19999 };
+    if (roleStr === "courseonly" || roleStr === "ojt") {
+      pricing = { name: "OJT", base: 4999 };
+    } else if (roleStr === "workingprofessional" || roleStr === "web3enthusiast" || roleStr === "normal") {
+      pricing = { name: "Working Professional", base: 24999 };
+    } else if (roleStr === "validator") {
+      pricing = { name: "Validator", base: 9999 };
+    }
+    const base = pricing.base;
+    const discountAmount = (base * discountPct) / 100;
+    const discountedAmount = base - discountAmount;
+    const gstAmount = discountedAmount * 0.18;
+    const totalPayable = discountedAmount + gstAmount;
+    return { pricing, base, discountPercent: discountPct, discountAmount, discountedAmount, gstAmount, totalPayable };
+  };
+
+  const handleApplyReferralCode = async () => {
+    const code = referralCodeInput.trim();
+    if (!code || applyingReferral) return;
+    setApplyingReferral(true);
+    setReferralFeedback(null);
+    try {
+      const baseURL = process.env.NEXT_PUBLIC_BASE_URL || "";
+      const token = typeof window !== "undefined" ? localStorage.getItem("admin-token") : null;
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch(`${baseURL}/api/referral/discount/${encodeURIComponent(code)}`, {
+        method: "GET",
+        credentials: "include",
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setReferralFeedback({
+          type: "error",
+          message: data?.message || data?.error || "Invalid referral code",
+        });
+        return;
+      }
+      const newDiscount = typeof data?.discountPercentage === "number" ? data.discountPercentage : 0;
+      setUserDiscount(newDiscount);
+      const { totalPayable } = getAllocationPricing(newDiscount);
+      setAllocationForm((prev) => ({
+        ...prev,
+        amountPaid: totalPayable.toFixed(2),
+      }));
+      setAllocationErrors((prev) => {
+        const next = { ...prev };
+        delete next.amountPaid;
+        return next;
+      });
+      setReferralFeedback(
+        newDiscount > 0
+          ? { type: "success", message: `Referral applied! ${newDiscount}% discount unlocked.` }
+          : { type: "error", message: data?.message || "No discount available for this referral code." }
+      );
+    } catch (err: any) {
+      setReferralFeedback({
+        type: "error",
+        message: err?.message || "Failed to apply referral code",
+      });
+    } finally {
+      setApplyingReferral(false);
+    }
+  };
+
   const openPaymentModal = () => {
     if (!user) {
       setIsAllocationModalOpen(true);
@@ -549,6 +625,7 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
       setScreenshotFileName(allocationStatus.paymentScreenshotUrl ? "Existing screenshot on file" : "");
       setPaymentScreenshotFile(null);
     } else {
+      setReferralFeedback(null);
       setAllocationForm((prev) => ({
         ...prev,
         accountHolderName: prev.accountHolderName || user.fullName,
@@ -2242,6 +2319,37 @@ export function StudentCommandCenter({ curriculum }: { curriculum: Curriculum })
             </div>
 
             <div className="mb-4 space-y-3.5 shrink-0 text-left">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[var(--text)]">
+                  Have a referral code?(Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={referralCodeInput}
+                    onChange={(e) => {
+                      setReferralCodeInput(e.target.value);
+                      if (referralFeedback) setReferralFeedback(null);
+                    }}
+                    className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-xs text-[var(--text)] focus:border-mst-red focus:outline-none transition-all"
+                    placeholder="Enter referral code (e.g. mst-xxxxxx)"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyReferralCode}
+                    disabled={!referralCodeInput.trim() || applyingReferral}
+                    className="rounded-lg bg-mst-red px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                  >
+                    {applyingReferral ? "Applying..." : "Apply"}
+                  </button>
+                </div>
+                {referralFeedback && (
+                  <p className={`mt-1 text-[10px] font-semibold ${referralFeedback.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
+                    {referralFeedback.message}
+                  </p>
+                )}
+              </div>
+
               {/* Bank Details Card */}
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-sm text-left">
                 <div className="flex items-center gap-3.5 mb-5">
